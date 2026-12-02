@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Cafe Mondegar",
+        "place_id": "abc123",
+        "lat": 18.9226,
+        "lon": 72.8325,
+        "city": "Mumbai",
+        "address_line1": "Cafe Mondegar",
+        "address_line2": "5A, Metro House, Colaba, Mumbai 400001, India",
+        "formatted": "Cafe Mondegar, 5A, Metro House, Colaba, Mumbai 400001, India",
+        "categories": ["catering", "catering.restaurant", "catering.restaurant.international"],
+        "website": "https://example.com/mondegar",
+        "datasource": { "sourcename": "openstreetmap", "raw": { "cuisine": "international;continental", "opening_hours": "Mo-Su 08:00-23:30", "phone": "+91 22 0000 0000" } }
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "place_id": "noname1", "lat": 18.92, "lon": 72.83, "categories": ["catering.restaurant"] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Plain Diner", "place_id": "plain1", "lat": 18.93, "lon": 72.84, "formatted": "Plain Diner, Mumbai", "categories": [] }
+    }
+  ]
+}

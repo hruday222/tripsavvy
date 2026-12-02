@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GeoapifyClient, featureToPlace } from '../src/services/geoapify.js';
+import fixture from './fixtures/geoapify-restaurants.json' with { type: 'json' };
+
+describe('featureToPlace', () => {
+  it('maps a rich feature', () => {
+    const p = featureToPlace(fixture.features[0], 'restaurants');
+    expect(p).toMatchObject({
+      id: 'restaurants:abc123',
+      name: 'Cafe Mondegar',
+      lat: 18.9226,
+      lng: 72.8325,
+      city: 'Mumbai',
+      website: 'https://example.com/mondegar',
+      phone: '+91 22 0000 0000',
+      openingHours: 'Mo-Su 08:00-23:30',
+      cuisine: ['international', 'continental'],
+      address: '5A, Metro House, Colaba, Mumbai 400001, India',
+    });
+    expect(p?.quality).toBe(5);
+  });
+
+  it('drops unnamed features and falls back to the formatted address', () => {
+    expect(featureToPlace(fixture.features[1], 'restaurants')).toBeNull();
+    const plain = featureToPlace(fixture.features[2], 'restaurants');
+    expect(plain).toMatchObject({ name: 'Plain Diner', address: 'Plain Diner, Mumbai', website: null, quality: 1 });
+  });
+});
+
+describe('GeoapifyClient', () => {
+  const bounds = { west: 72.8, south: 18.9, east: 72.85, north: 18.95 };
+
+  it('sends rect in west,south,east,north order and flags a full page as truncated', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => fixture });
+    const client = new GeoapifyClient('KEY', fetchImpl as unknown as typeof fetch);
+    const out = await client.fetchTile('restaurants', bounds, 3);
+
+    const url = new URL(fetchImpl.mock.calls[0]![0] as string);
+    expect(url.searchParams.get('filter')).toBe('rect:72.8,18.9,72.85,18.95');
+    expect(url.searchParams.get('categories')).toBe('catering.restaurant');
+    expect(url.searchParams.get('apiKey')).toBe('KEY');
+    expect(out.places).toHaveLength(2); // unnamed one dropped
+    expect(out.truncated).toBe(true); // 3 features returned for limit 3
+  });
+
+  it('maps 429 to a 503 and other failures to 502', async () => {
+    const mk = (status: number) => new GeoapifyClient('K', vi.fn().mockResolvedValue({ ok: false, status }) as unknown as typeof fetch);
+    await expect(mk(429).fetchTile('hotels', bounds, 10)).rejects.toMatchObject({ status: 503, code: 'UPSTREAM_RATE_LIMITED' });
+    await expect(mk(500).fetchTile('hotels', bounds, 10)).rejects.toMatchObject({ status: 502 });
+  });
+});

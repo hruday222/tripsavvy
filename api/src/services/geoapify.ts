@@ -1,0 +1,94 @@
+import { AppError } from '../errors.js';
+import type { Bounds, Place, PlaceType } from '../types.js';
+
+const BASE_URL = 'https://api.geoapify.com/v2/places';
+
+export const CATEGORY_BY_TYPE: Record<PlaceType, string> = {
+  restaurants: 'catering.restaurant',
+  hotels: 'accommodation.hotel',
+  attractions: 'tourism.attraction,tourism.sights',
+};
+
+type Props = Record<string, unknown>;
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+function splitList(v: unknown): string[] {
+  const s = str(v);
+  return s ? s.split(/[;,]/).map((x) => x.trim().replace(/_/g, ' ')).filter(Boolean) : [];
+}
+
+/** Map one Geoapify GeoJSON feature to our Place. Unnamed features (common in OSM) are dropped. */
+export function featureToPlace(feature: unknown, type: PlaceType): Place | null {
+  const f = feature as { properties?: Props } | null;
+  const p = f?.properties;
+  if (!p) return null;
+
+  const name = str(p.name);
+  const providerId = str(p.place_id);
+  const lat = Number(p.lat);
+  const lng = Number(p.lon);
+  if (!name || !providerId || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const raw = ((p.datasource as { raw?: Props } | undefined)?.raw ?? {}) as Props;
+  const contact = (p.contact ?? {}) as Props;
+
+  const website = str(p.website) ?? str(contact.website) ?? str(raw.website);
+  const phone = str(contact.phone) ?? str(raw.phone);
+  const openingHours = str(p.opening_hours) ?? str(raw.opening_hours);
+  const cuisine = splitList(raw.cuisine);
+  const address = str(p.address_line2) ?? str(p.formatted);
+
+  return {
+    id: `${type}:${providerId}`,
+    type,
+    name,
+    lat,
+    lng,
+    categories: Array.isArray(p.categories) ? p.categories.filter((c): c is string => typeof c === 'string') : [],
+    address,
+    city: str(p.city),
+    website,
+    phone,
+    openingHours,
+    cuisine,
+    quality: [website, phone, openingHours, address].filter(Boolean).length + (cuisine.length ? 1 : 0),
+  };
+}
+
+export interface TileFetch {
+  places: Place[];
+  /** The provider returned a full page, so this tile may contain more places than we stored. */
+  truncated: boolean;
+}
+
+export interface PlaceProvider {
+  fetchTile(type: PlaceType, bounds: Bounds, limit: number, signal?: AbortSignal): Promise<TileFetch>;
+}
+
+export class GeoapifyClient implements PlaceProvider {
+  constructor(
+    private readonly apiKey: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async fetchTile(type: PlaceType, b: Bounds, limit: number, signal?: AbortSignal): Promise<TileFetch> {
+    const params = new URLSearchParams({
+      categories: CATEGORY_BY_TYPE[type],
+      filter: `rect:${b.west},${b.south},${b.east},${b.north}`, // west, south, east, north
+      limit: String(limit),
+      apiKey: this.apiKey,
+    });
+    const res = await this.fetchImpl(`${BASE_URL}?${params}`, { signal });
+
+    if (res.status === 429) throw new AppError(503, 'UPSTREAM_RATE_LIMITED', 'Places provider rate limit reached');
+    if (!res.ok) throw new AppError(502, 'UPSTREAM_ERROR', `Places provider returned HTTP ${res.status}`);
+
+    const json = (await res.json()) as { features?: unknown[] };
+    const features = json.features ?? [];
+    const seen = new Set<string>();
+    const places = features
+      .map((f) => featureToPlace(f, type))
+      .filter((p): p is Place => p !== null && !seen.has(p.id) && !!seen.add(p.id));
+    return { places, truncated: features.length >= limit };
+  }
+}

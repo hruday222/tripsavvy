@@ -1,0 +1,392 @@
+{
+ "data": {
+  "AppPresentation_queryAppListV2": [
+   {
+    "__typename": "AppPresentation_QueryAppListResponse",
+    "sections": [
+     {
+      "__typename": "AppPresentation_SingleCard",
+      "trackingTitle": "RestaurantListCard_restaurant_c12cdd2b-be09-4eba-9277-129bebb15c59_EAT_0",
+      "trackingKey": "{\"br\":4.9,\"rc\":813,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_0\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":1803466,\"pir\":16,\"mid\":712996775,\"sn\":\"Attractions\"}",
+      "stableDiffingType": "RestaurantListCard_restaurant_c12cdd2b-be09-4eba-9277-129bebb15c59_EAT_0",
+      "listSingleCardContent": {
+       "__typename": "AppPresentation_HorizontalCommerceCard",
+       "badge": null,
+       "trackingKey": "{\"br\":4.9,\"rc\":813,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_0\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":1803466,\"pir\":16,\"mid\":712996775,\"sn\":\"Attractions\"}",
+       "trackingTitle": "RestaurantListCard_restaurant_c12cdd2b-be09-4eba-9277-129bebb15c59",
+       "stableDiffingType": "RestaurantListCard_restaurant_c12cdd2b-be09-4eba-9277-129bebb15c59",
+       "cardTitle": {
+        "__typename": "AppPresentation_LocalizedString",
+        "string": "1. &More by Sheraton",
+        "debugValueKey": null
+       },
+       "primaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "$$ - $$$ \u2022 Bar \u2022 Cafe \u2022 Gluten free options"
+       },
+       "secondaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "Open now"
+       },
+       "commerceTimes": [],
+       "commerceButtons": {
+        "__typename": "AppPresentation_Buttons",
+        "singleButton": {
+         "__typename": "AppPresentation_BorderlessButton",
+         "commerceTrackingUrl": null,
+         "link": {
+          "__typename": "AppPresentation_ExternalLink",
+          "externalUrl": "https://drive.google.com/drive/folders/1x-rnMmknDopMO8UluLVEfuG3krfWAsR5?usp=sharing",
+          "text": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Menu",
+           "debugValueKey": null
+          },
+          "accessibilityString": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "View menu for &More by Sheraton",
+           "debugValueKey": null
+          },
+          "trackingContext": "server_menu"
+         },
+         "variant": "PRIMARY"
+        },
+        "firstCommerceButton": null,
+        "secondCommerceButton": null
+       },
+       "isSaved": false,
+       "saveId": {
+        "__typename": "Trips_ReferenceV2",
+        "id": "1803466",
+        "type": "location"
+       },
+       "cardPhoto": {
+        "__typename": "AppPresentation_PhotoItem",
+        "sizes": {
+         "__typename": "AppPresentation_PhotoItemSizeDynamic",
+         "maxHeight": 1200,
+         "maxWidth": 1800,
+         "urlTemplate": "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/2a/7f/77/a7/set-including-1-food.jpg?w={width}&h={height}&s=1"
+        }
+       },
+       "distance": null,
+       "bubbleRating": {
+        "__typename": "AppPresentation_BubbleRating",
+        "rating": 4.9,
+        "numberReviews": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "(813)",
+         "debugValueKey": null
+        }
+       },
+       "labels": [],
+       "descriptiveText": null,
+       "cardLink": {
+        "__typename": "AppPresentation_InternalLink",
+        "route": {
+         "__typename": "Routing_Route",
+         "fragment": null,
+         "page": "AppDetail",
+         "url": "/AppDetail?contentType=restaurant&contentId=1803466",
+         "nonCanonicalUrl": "/AppDetail?contentType=restaurant&contentId=1803466",
+         "typedParams": {
+          "__typename": "Routing_AppDetailParameters",
+          "contentId": "1803466",
+          "contentType": "restaurant",
+          "spAttributionToken": null,
+          "wasPlusShown": null
+         }
+        },
+        "webviewRoute": null,
+        "text": null,
+        "accessibilityString": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "View details for &More by Sheraton",
+         "debugValueKey": null
+        },
+        "trackingContext": "server_card"
+       },
+       "closureInfo": null
+      },
+      "clusterId": "EAT_0"
+     },
+     {
+      "__typename": "AppPresentation_SingleCard",
+      "trackingTitle": "RestaurantListCard_restaurant_8886823f-dd9c-4c55-9c7c-6af263a2db22_EAT_0",
+      "trackingKey": "{\"br\":4.9,\"rc\":1513,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_1\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":1803465,\"pir\":19,\"mid\":878534779,\"sn\":\"Attractions\"}",
+      "stableDiffingType": "RestaurantListCard_restaurant_8886823f-dd9c-4c55-9c7c-6af263a2db22_EAT_0",
+      "listSingleCardContent": {
+       "__typename": "AppPresentation_HorizontalCommerceCard",
+       "badge": {
+        "__typename": "AppPresentation_Badge",
+        "size": "SMALL",
+        "type": "TRAVELLER_CHOICE",
+        "year": "2026"
+       },
+       "trackingKey": "{\"br\":4.9,\"rc\":1513,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_1\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":1803465,\"pir\":19,\"mid\":878534779,\"sn\":\"Attractions\"}",
+       "trackingTitle": "RestaurantListCard_restaurant_8886823f-dd9c-4c55-9c7c-6af263a2db22",
+       "stableDiffingType": "RestaurantListCard_restaurant_8886823f-dd9c-4c55-9c7c-6af263a2db22",
+       "cardTitle": {
+        "__typename": "AppPresentation_LocalizedString",
+        "string": "2. Feast",
+        "debugValueKey": null
+       },
+       "primaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "$$ - $$$ \u2022 Seafood \u2022 International \u2022 Vegetarian friendly"
+       },
+       "secondaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "Open now"
+       },
+       "commerceTimes": [],
+       "commerceButtons": {
+        "__typename": "AppPresentation_Buttons",
+        "singleButton": {
+         "__typename": "AppPresentation_BorderlessButton",
+         "commerceTrackingUrl": null,
+         "link": {
+          "__typename": "AppPresentation_InternalLink",
+          "route": {
+           "__typename": "Routing_Route",
+           "fragment": null,
+           "page": "PoiMenu",
+           "url": "/PoiMenu?contentType=restaurant&contentId=1803465",
+           "nonCanonicalUrl": "/PoiMenu?contentType=restaurant&contentId=1803465",
+           "typedParams": {
+            "__typename": "Routing_PoiMenuParameters",
+            "contentId": "1803465",
+            "contentType": "restaurant"
+           }
+          },
+          "webviewRoute": null,
+          "text": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Menu",
+           "debugValueKey": null
+          },
+          "accessibilityString": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "View menu for Feast",
+           "debugValueKey": null
+          },
+          "trackingContext": "server_menu"
+         },
+         "variant": "PRIMARY"
+        },
+        "firstCommerceButton": {
+         "__typename": "AppPresentation_TertiaryCommerceButton",
+         "commerceTrackingUrl": null,
+         "link": {
+          "__typename": "AppPresentation_ExternalLink",
+          "externalUrl": "https://www.tripadvisor.com/Commerce?p=Restaurants_SevenRooms&src=280324312&geo=1803465&from=Restaurants&area=reservation_button&slot=1&matchID=1&oos=0&cnt=1&silo=29025&bucket=870813&nrank=1&crank=1&clt=R&ttype=Restaurant&tm=375350980&managed=false&capped=false&gosox=9DMvibDTWdNaFeGYL8QTakyv1LBYZaGpeB4MEHn-hv2mZBN376EHVCGusTIRxmJ8M6jsMZHpsiLsH-KF9Wvs8TRyh-CBQyPu9RBFSE31Zrc&cs=140436cf855c7139fd21e18048eb8538a",
+          "text": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Reserve",
+           "debugValueKey": null
+          },
+          "accessibilityString": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Make a reservation at Feast",
+           "debugValueKey": null
+          },
+          "trackingContext": "server_reserve_1"
+         }
+        },
+        "secondCommerceButton": null
+       },
+       "isSaved": false,
+       "saveId": {
+        "__typename": "Trips_ReferenceV2",
+        "id": "1803465",
+        "type": "location"
+       },
+       "cardPhoto": {
+        "__typename": "AppPresentation_PhotoItem",
+        "sizes": {
+         "__typename": "AppPresentation_PhotoItemSizeDynamic",
+         "maxHeight": 1000,
+         "maxWidth": 1500,
+         "urlTemplate": "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/34/5d/60/7b/sashimi.jpg?w={width}&h={height}&s=1"
+        }
+       },
+       "distance": null,
+       "bubbleRating": {
+        "__typename": "AppPresentation_BubbleRating",
+        "rating": 4.9,
+        "numberReviews": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "(1,513)",
+         "debugValueKey": null
+        }
+       },
+       "labels": [],
+       "descriptiveText": null,
+       "cardLink": {
+        "__typename": "AppPresentation_InternalLink",
+        "route": {
+         "__typename": "Routing_Route",
+         "fragment": null,
+         "page": "AppDetail",
+         "url": "/AppDetail?contentType=restaurant&contentId=1803465",
+         "nonCanonicalUrl": "/AppDetail?contentType=restaurant&contentId=1803465",
+         "typedParams": {
+          "__typename": "Routing_AppDetailParameters",
+          "contentId": "1803465",
+          "contentType": "restaurant",
+          "spAttributionToken": null,
+          "wasPlusShown": null
+         }
+        },
+        "webviewRoute": null,
+        "text": null,
+        "accessibilityString": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "View details for Feast",
+         "debugValueKey": null
+        },
+        "trackingContext": "server_card"
+       },
+       "closureInfo": null
+      },
+      "clusterId": "EAT_0"
+     },
+     {
+      "__typename": "AppPresentation_SingleCard",
+      "trackingTitle": "RestaurantListCard_restaurant_aaec9bbb-f0df-4204-832e-e4c1a4d9f0d9_EAT_0",
+      "trackingKey": "{\"br\":4.8,\"rc\":1094,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_2\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":2233968,\"pir\":22,\"mid\":405143663,\"sn\":\"Attractions\"}",
+      "stableDiffingType": "RestaurantListCard_restaurant_aaec9bbb-f0df-4204-832e-e4c1a4d9f0d9_EAT_0",
+      "listSingleCardContent": {
+       "__typename": "AppPresentation_HorizontalCommerceCard",
+       "badge": {
+        "__typename": "AppPresentation_Badge",
+        "size": "SMALL",
+        "type": "TRAVELLER_CHOICE",
+        "year": "2026"
+       },
+       "trackingKey": "{\"br\":4.8,\"rc\":1094,\"ik\":\"e1159ba5-6326-4000-af3c-b9fd4e4697e3_2\",\"ctt\":\"LOCATION\",\"pt\":\"restaurant\",\"lid\":2233968,\"pir\":22,\"mid\":405143663,\"sn\":\"Attractions\"}",
+       "trackingTitle": "RestaurantListCard_restaurant_aaec9bbb-f0df-4204-832e-e4c1a4d9f0d9",
+       "stableDiffingType": "RestaurantListCard_restaurant_aaec9bbb-f0df-4204-832e-e4c1a4d9f0d9",
+       "cardTitle": {
+        "__typename": "AppPresentation_LocalizedString",
+        "string": "3. Altitude Rooftop Bar",
+        "debugValueKey": null
+       },
+       "primaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "$$ - $$$ \u2022 Bar \u2022 European \u2022 Vegetarian friendly"
+       },
+       "secondaryInfo": {
+        "__typename": "AppPresentation_JoinedLocalizableObjects",
+        "text": "Open now"
+       },
+       "commerceTimes": [],
+       "commerceButtons": {
+        "__typename": "AppPresentation_Buttons",
+        "singleButton": {
+         "__typename": "AppPresentation_BorderlessButton",
+         "commerceTrackingUrl": null,
+         "link": {
+          "__typename": "AppPresentation_ExternalLink",
+          "externalUrl": "https://drive.google.com/file/d/12X5XyajadQbIyZh5a7S5CZGDmVeMrx0A/view?usp=sharing",
+          "text": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Menu",
+           "debugValueKey": null
+          },
+          "accessibilityString": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "View menu for Altitude Rooftop Bar",
+           "debugValueKey": null
+          },
+          "trackingContext": "server_menu"
+         },
+         "variant": "PRIMARY"
+        },
+        "firstCommerceButton": {
+         "__typename": "AppPresentation_TertiaryCommerceButton",
+         "commerceTrackingUrl": null,
+         "link": {
+          "__typename": "AppPresentation_ExternalLink",
+          "externalUrl": "https://www.tripadvisor.com/Commerce?p=Restaurants_SevenRooms&src=283159124&geo=2233968&from=Restaurants&area=reservation_button&slot=1&matchID=1&oos=0&cnt=1&silo=29025&bucket=870813&nrank=1&crank=1&clt=R&ttype=Restaurant&tm=375350980&managed=false&capped=false&gosox=9DMvibDTWdNaFeGYL8QTakyv1LBYZaGpeB4MEHn-hv2mZBN376EHVCGusTIRxmJ8pdNqIB33Iisd4qZ2oTNxxXsv2Omp_qX5DcuXKaOrvMs&cs=1ce21d5c87c2570470894638193cb20bb",
+          "text": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Reserve",
+           "debugValueKey": null
+          },
+          "accessibilityString": {
+           "__typename": "AppPresentation_LocalizedString",
+           "string": "Make a reservation at Altitude Rooftop Bar",
+           "debugValueKey": null
+          },
+          "trackingContext": "server_reserve_1"
+         }
+        },
+        "secondCommerceButton": null
+       },
+       "isSaved": false,
+       "saveId": {
+        "__typename": "Trips_ReferenceV2",
+        "id": "2233968",
+        "type": "location"
+       },
+       "cardPhoto": {
+        "__typename": "AppPresentation_PhotoItem",
+        "sizes": {
+         "__typename": "AppPresentation_PhotoItemSizeDynamic",
+         "maxHeight": 3024,
+         "maxWidth": 4032,
+         "urlTemplate": "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/18/26/00/6f/view-from-our-bar.jpg?w={width}&h={height}&s=1"
+        }
+       },
+       "distance": null,
+       "bubbleRating": {
+        "__typename": "AppPresentation_BubbleRating",
+        "rating": 4.8,
+        "numberReviews": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "(1,094)",
+         "debugValueKey": null
+        }
+       },
+       "labels": [],
+       "descriptiveText": null,
+       "cardLink": {
+        "__typename": "AppPresentation_InternalLink",
+        "route": {
+         "__typename": "Routing_Route",
+         "fragment": null,
+         "page": "AppDetail",
+         "url": "/AppDetail?contentType=restaurant&contentId=2233968",
+         "nonCanonicalUrl": "/AppDetail?contentType=restaurant&contentId=2233968",
+         "typedParams": {
+          "__typename": "Routing_AppDetailParameters",
+          "contentId": "2233968",
+          "contentType": "restaurant",
+          "spAttributionToken": null,
+          "wasPlusShown": null
+         }
+        },
+        "webviewRoute": null,
+        "text": null,
+        "accessibilityString": {
+         "__typename": "AppPresentation_LocalizedString",
+         "string": "View details for Altitude Rooftop Bar",
+         "debugValueKey": null
+        },
+        "trackingContext": "server_card"
+       },
+       "closureInfo": null
+      },
+      "clusterId": "EAT_0"
+     }
+    ],
+    "statusV2": {
+     "__typename": "AppPresentation_SuccessQueryResponseStatus",
+     "partial": false,
+     "pollingStatus": null
+    }
+   }
+  ]
+ }
+}
