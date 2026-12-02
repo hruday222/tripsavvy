@@ -1,3 +1,4 @@
+
 import type { Knex } from 'knex';
 import type { Bounds, Place, PlaceType } from '../types.js';
 import { type Tile, tileKey } from './tiles.js';
@@ -48,40 +49,49 @@ export const toPlace = (r: PlaceRow): Place => ({
   quality: r.quality,
 });
 
+const ORPHANED_PLACE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 export class KnexPlacesRepo implements PlacesRepo {
-  constructor(private readonly db: Knex) {}
+  constructor(private readonly db: Knex) { }
 
   async ping(): Promise<void> {
     await this.db.raw('select 1');
   }
 
   async fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, FetchedTile>> {
-  if (tiles.length === 0) return new Map();
+    if (tiles.length === 0) return new Map();
 
-  const rows = await this.db('fetched_tiles')
-    .where('type', type)
-    .andWhere((q) => {
-      for (const t of tiles) q.orWhere({ tile_x: t.x, tile_y: t.y });
-    })
-    .select<{
-      tile_x: number;
-      tile_y: number;
-      fetched_at: Date;
-      truncated: boolean;
-    }[]>('tile_x', 'tile_y', 'fetched_at', 'truncated');
+    const rows = await this.db('fetched_tiles')
+      .where('type', type)
+      .andWhere((q) => {
+        for (const t of tiles) {
+          q.orWhere({ tile_x: t.x, tile_y: t.y });
+        }
+      })
+      .select<{
+        tile_x: number;
+        tile_y: number;
+        fetched_at: Date;
+        truncated: boolean;
+      }[]>('tile_x', 'tile_y', 'fetched_at', 'truncated');
 
-  return new Map(
-    rows.map((r) => [
-      tileKey({ x: r.tile_x, y: r.tile_y }),
-      {
-        fetchedAt: r.fetched_at,
-        truncated: r.truncated,
-      },
-    ]),
-  );
-}
+    return new Map(
+      rows.map((r) => [
+        tileKey({ x: r.tile_x, y: r.tile_y }),
+        {
+          fetchedAt: r.fetched_at,
+          truncated: r.truncated,
+        },
+      ]),
+    );
+  }
 
-  async saveTile(type: PlaceType, tile: Tile, places: Place[], truncated: boolean): Promise<void> {
+  async saveTile(
+    type: PlaceType,
+    tile: Tile,
+    places: Place[],
+    truncated: boolean,
+  ): Promise<void> {
     await this.db.transaction(async (trx) => {
       const rows = places.map((p) => ({
         id: p.id,
@@ -98,31 +108,137 @@ export class KnexPlacesRepo implements PlacesRepo {
         cuisine: p.cuisine,
         quality: p.quality,
         updated_at: trx.fn.now(),
+        // A rediscovered place is active again.
+        orphaned_at: null,
       }));
+
       for (let i = 0; i < rows.length; i += 200) {
         await trx('places')
           .insert(rows.slice(i, i + 200))
           .onConflict('id')
-          .merge(); // refresh every inserted column (data + updated_at) on re-fetch
+          .merge();
       }
+
+      // The fetched_tiles row must exist before tile_places rows are inserted,
+      // because tile_places has a foreign key to it.
       await trx('fetched_tiles')
-        .insert({ type, tile_x: tile.x, tile_y: tile.y, result_count: places.length, truncated, fetched_at: trx.fn.now() })
+        .insert({
+          type,
+          tile_x: tile.x,
+          tile_y: tile.y,
+          result_count: places.length,
+          truncated,
+          fetched_at: trx.fn.now(),
+        })
         .onConflict(['type', 'tile_x', 'tile_y'])
         .merge();
+
+      const mappings = places.map((p) => ({
+        type,
+        tile_x: tile.x,
+        tile_y: tile.y,
+        place_id: p.id,
+      }));
+
+      if (mappings.length > 0) {
+        await trx('tile_places')
+          .insert(mappings)
+          .onConflict(['type', 'tile_x', 'tile_y', 'place_id'])
+          .ignore();
+      }
+
+      // A truncated result is incomplete. It can add discoveries, but it
+      // cannot prove that previously discovered places have disappeared.
+      if (!truncated) {
+        let deleteQuery = trx('tile_places')
+          .where({
+            type,
+            tile_x: tile.x,
+            tile_y: tile.y,
+          });
+
+        if (places.length > 0) {
+          deleteQuery = deleteQuery.whereNotIn(
+            'place_id',
+            places.map((p) => p.id),
+          );
+        }
+
+        const removedRows = (await deleteQuery.delete().returning('place_id')) as
+          Array<{ place_id: string }>;
+
+        const removedIds = [...new Set(removedRows.map((r) => r.place_id))];
+
+        if (removedIds.length > 0) {
+          // Only places whose last known tile association disappeared become
+          // orphaned. Legacy places without mappings are never touched here.
+          await trx('places')
+            .whereIn('id', removedIds)
+            .whereNull('orphaned_at')
+            .whereNotExists(function () {
+              this.select(trx.raw('1'))
+                .from('tile_places')
+                .whereRaw('tile_places.place_id = places.id');
+            })
+            .update({ orphaned_at: trx.fn.now() });
+        }
+      }
+
+      // A place may have been orphaned by another tile refresh before this
+      // transaction added its mapping. Clear orphaning for every place now
+      // associated with this tile.
+      if (places.length > 0) {
+        await trx('places')
+          .whereIn('id', places.map((p) => p.id))
+          .whereNotNull('orphaned_at')
+          .update({ orphaned_at: null });
+      }
+
+      // Retention cleanup is conservative:
+      // - only already-orphaned places older than 30 days are eligible;
+      // - places still referenced by any tile are not eligible;
+      // - places in a wishlist are never deleted.
+      await trx('places')
+        .whereNotNull('orphaned_at')
+        .where(
+          'orphaned_at',
+          '<=',
+          trx.raw(
+            `now() - (? * interval '1 millisecond')`,
+            [ORPHANED_PLACE_RETENTION_MS],
+          ),
+        )
+        .whereNotExists(function () {
+          this.select(trx.raw('1'))
+            .from('tile_places')
+            .whereRaw('tile_places.place_id = places.id');
+        })
+        .whereNotExists(function () {
+          this.select(trx.raw('1'))
+            .from('wishlist')
+            .whereRaw('wishlist.place_id = places.id');
+        })
+        .delete();
     });
   }
 
   async query(type: PlaceType, b: Bounds, limit: number, offset: number) {
     const base = () =>
-      this.db('places').where('type', type).whereBetween('lat', [b.south, b.north]).whereBetween('lng', [b.west, b.east]);
+      this.db('places')
+        .where('type', type)
+        .whereNull('orphaned_at')
+        .whereBetween('lat', [b.south, b.north])
+        .whereBetween('lng', [b.west, b.east]);
 
     const countRows = await base().count<{ count: string }[]>('* as count');
     const count = countRows[0]?.count ?? '0';
+
     const rows = await base()
       .select<PlaceRow[]>('*')
       .orderBy([{ column: 'quality', order: 'desc' }, 'name', 'id'])
       .limit(limit)
       .offset(offset);
+
     return { rows: rows.map(toPlace), total: Number(count) };
   }
 }

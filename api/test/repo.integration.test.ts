@@ -85,6 +85,121 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
     await expect(db('places').insert({ id: 'x', type: 'bars', name: 'x', lat: 1, lng: 1 })).rejects.toThrow(/places_type_check/);
   });
 
+
+  it('reconciles complete tile results without removing places owned by overlapping tiles', async () => {
+    const shared = mk('r:shared-overlap', 18.91, 72.81);
+    const stale = mk('r:stale-overlap', 18.92, 72.82);
+
+    await repo.saveTile('restaurants', { x: 80, y: 80 }, [shared, stale], false);
+    await repo.saveTile('restaurants', { x: 81, y: 80 }, [shared], false);
+
+    // Tile 80 no longer returns either place. Tile 81 still owns shared.
+    await repo.saveTile('restaurants', { x: 80, y: 80 }, [], false);
+
+    const bounds = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
+    const result = await repo.query('restaurants', bounds, 50, 0);
+
+    expect(result.rows.map((p) => p.id)).toContain('r:shared-overlap');
+    expect(result.rows.map((p) => p.id)).not.toContain('r:stale-overlap');
+
+    const staleRow = await db('places')
+      .where({ id: 'r:stale-overlap' })
+      .first();
+
+    expect(staleRow).toBeDefined();
+    expect(staleRow?.orphaned_at).toBeTruthy();
+  });
+
+  it('does not remove existing tile ownership when a provider result is truncated', async () => {
+    const original = mk('r:truncated-original', 18.91, 72.81);
+    const newlyFound = mk('r:truncated-new', 18.92, 72.82);
+
+    await repo.saveTile('restaurants', { x: 82, y: 80 }, [original], false);
+
+    // A truncated response omits original, but cannot prove it disappeared.
+    await repo.saveTile('restaurants', { x: 82, y: 80 }, [newlyFound], true);
+
+    const mappings = await db('tile_places')
+      .where({ type: 'restaurants', tile_x: 82, tile_y: 80 })
+      .pluck('place_id');
+
+    expect(mappings).toContain('r:truncated-original');
+    expect(mappings).toContain('r:truncated-new');
+
+    const originalRow = await db('places')
+      .where({ id: 'r:truncated-original' })
+      .first();
+
+    expect(originalRow?.orphaned_at).toBeNull();
+  });
+
+  it('preserves wishlist places and removes old un-wishlisted orphans after 30 days', async () => {
+    const saved = mk('r:orphan-saved', 18.91, 72.81);
+    const unsaved = mk('r:orphan-unsaved', 18.92, 72.82);
+
+    await repo.saveTile('restaurants', { x: 83, y: 80 }, [saved, unsaved], false);
+
+    const wishlist = new KnexWishlistRepo(db);
+    await wishlist.add('orphan-test-user', 'r:orphan-saved');
+
+    // A complete empty result makes both places orphaned.
+    await repo.saveTile('restaurants', { x: 83, y: 80 }, [], false);
+
+    expect(await wishlist.ids('orphan-test-user')).toContain('r:orphan-saved');
+
+    // Make both orphans older than the retention period.
+    await db('places')
+      .whereIn('id', ['r:orphan-saved', 'r:orphan-unsaved'])
+      .update({
+        orphaned_at: db.raw("now() - interval '31 days'"),
+      });
+
+    // Any successful tile save runs retention cleanup.
+    await repo.saveTile('restaurants', { x: 84, y: 80 }, [], false);
+
+    const savedRow = await db('places')
+      .where({ id: 'r:orphan-saved' })
+      .first();
+
+    const unsavedRow = await db('places')
+      .where({ id: 'r:orphan-unsaved' })
+      .first();
+
+    expect(savedRow).toBeDefined();
+    expect(unsavedRow).toBeUndefined();
+    expect(await wishlist.ids('orphan-test-user')).toContain('r:orphan-saved');
+  });
+
+  it('keeps legacy places that have no tile ownership mapping', async () => {
+    const legacy = mk('r:legacy-untracked', 18.91, 72.81);
+
+    await db('places').insert({
+      id: legacy.id,
+      type: legacy.type,
+      name: legacy.name,
+      lat: legacy.lat,
+      lng: legacy.lng,
+      categories: legacy.categories,
+      address: legacy.address,
+      city: legacy.city,
+      website: legacy.website,
+      phone: legacy.phone,
+      opening_hours: legacy.openingHours,
+      cuisine: legacy.cuisine,
+      quality: legacy.quality,
+    });
+
+    // Refreshing an unrelated tile must not affect this legacy record.
+    await repo.saveTile('restaurants', { x: 85, y: 80 }, [], false);
+
+    const row = await db('places')
+      .where({ id: 'r:legacy-untracked' })
+      .first();
+
+    expect(row).toBeDefined();
+    expect(row?.orphaned_at).toBeNull();
+  });
+
   describe('wishlist', () => {
     it('is idempotent, lists newest first with place data, and paginates', async () => {
       const w = new KnexWishlistRepo(db);
