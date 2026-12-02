@@ -1,3 +1,4 @@
+
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, CircularProgress, Skeleton, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -16,11 +17,13 @@ import { useToggleWishlist, useWishlistIds } from '../hooks/useWishlist';
 import { useAuth } from '../context/AuthContext';
 import { config } from '../config';
 import { boundsKey, partialNotice } from '../utils/places';
+import { loadExploreState, saveExploreState } from '../utils/exploreState';
 
-// Small box around a point, used to fetch places before (or without) the map reporting real bounds.
-const boxAround = (c, d = 0.04) => ({ ne: { lat: c.lat + d, lng: c.lng + d }, sw: { lat: c.lat - d, lng: c.lng - d } });
+const boxAround = (c, d = 0.04) => ({
+  ne: { lat: c.lat + d, lng: c.lng + d },
+  sw: { lat: c.lat - d, lng: c.lng - d },
+});
 
-// Mapbox GL is ~1.5 MB; load it only when this page renders.
 const MapView = lazy(() => import('../components/MapView'));
 
 export default function Explore() {
@@ -30,48 +33,94 @@ export default function Explore() {
   const navigate = useNavigate();
   const { ids } = useWishlistIds();
   const toggle = useToggleWishlist();
+
   const mapRef = useRef(null);
   const skipNextMove = useRef(false);
 
-  const [type, setType] = useState('restaurants');
-  const [selectedId, setSelectedId] = useState(null);
-  const [mobileView, setMobileView] = useState('list');
+  // Read session state once, before deciding whether automatic geolocation should run.
+  const [restoredState] = useState(() => loadExploreState());
 
-  const [searchedBounds, setSearchedBounds] = useState(null);
-  const [latestBounds, setLatestBounds] = useState(null);
+  const [type, setType] = useState(() => restoredState?.type ?? 'restaurants');
+  const [selectedId, setSelectedId] = useState(() => restoredState?.selectedId ?? null);
+  const [mobileView, setMobileView] = useState(() => restoredState?.mobileView ?? 'list');
+  const [searchedBounds, setSearchedBounds] = useState(() => restoredState?.searchedBounds ?? null);
+  const [latestBounds, setLatestBounds] = useState(() => restoredState?.latestBounds ?? null);
+  const [viewState, setViewState] = useState(() => restoredState?.viewState ?? {
+    latitude: config.defaultCenter.lat,
+    longitude: config.defaultCenter.lng,
+    zoom: config.defaultZoom,
+  });
+  const [searchInput, setSearchInput] = useState(() => restoredState?.searchInput ?? '');
 
-  // Jump to the user's location once; denying it just leaves the default city.
-  const { status: geoStatus, coords, locate } = useGeolocation();
+  // A saved search takes precedence over automatic geolocation.
+  const { status: geoStatus, coords, locate } = useGeolocation({ auto: !restoredState });
 
-  // Until the map reports real bounds (it can't while hidden on mobile), search around the user / default centre
-  // so the list never sits empty with no request made.
-  const fallbackBounds = useMemo(() => boxAround(coords ?? config.defaultCenter), [coords]);
+  const fallbackBounds = useMemo(
+    () => boxAround(coords ?? { lat: viewState.latitude, lng: viewState.longitude }),
+    [coords, viewState.latitude, viewState.longitude],
+  );
+
   const { data, isFetching, error } = usePlaces(type, searchedBounds ?? fallbackBounds);
   const places = useMemo(() => data?.data ?? [], [data]);
   const notice = partialNotice(data?.meta);
-  useEffect(() => {
-    if (coords) mapRef.current?.flyTo({ center: [coords.lng, coords.lat], zoom: 14 });
-  }, [coords]);
 
-  const handleLoad = useCallback((bounds) => {
+  // Persist the complete Explore session whenever one of its meaningful values changes.
+  useEffect(() => {
+    saveExploreState({
+      type,
+      selectedId,
+      mobileView,
+      searchedBounds,
+      latestBounds,
+      viewState,
+      searchInput,
+    });
+  }, [type, selectedId, mobileView, searchedBounds, latestBounds, viewState, searchInput]);
+
+  useEffect(() => {
+    if (coords && !restoredState) {
+      mapRef.current?.flyTo({ center: [coords.lng, coords.lat], zoom: 14 });
+    }
+  }, [coords, restoredState]);
+
+  const handleLoad = useCallback((bounds, camera) => {
     setLatestBounds(bounds);
+    setViewState(camera);
     setSearchedBounds((prev) => prev ?? bounds);
   }, []);
 
-  const handleMoveEnd = useCallback((bounds, byUser) => {
-    if (skipNextMove.current) { skipNextMove.current = false; return; }
+  const handleMoveEnd = useCallback((bounds, byUser, camera) => {
+    if (skipNextMove.current) {
+      skipNextMove.current = false;
+      setLatestBounds(bounds);
+      setViewState(camera);
+      return;
+    }
+
     setLatestBounds(bounds);
-    // Programmatic moves (search, geolocation) refresh results automatically; user pans offer a button
-    // so we don't burn the API quota on every drag.
+    setViewState(camera);
+
+    // Programmatic moves (search, geolocation) refresh results automatically.
+    // User pans offer a button so we don't burn API quota on every drag.
     if (!byUser) setSearchedBounds(bounds);
   }, []);
 
-  const needsSearch = !!latestBounds && !!searchedBounds && boundsKey(latestBounds) !== boundsKey(searchedBounds);
+  const needsSearch = !!latestBounds
+    && !!searchedBounds
+    && boundsKey(latestBounds) !== boundsKey(searchedBounds);
 
   const selectPlace = useCallback((place) => {
     setSelectedId(place.id);
     skipNextMove.current = true;
     mapRef.current?.easeTo({ center: [place.lng, place.lat], duration: 500 });
+  }, []);
+
+  const handleSearchPick = useCallback((location) => {
+    setSearchInput(location.label);
+    mapRef.current?.flyTo({
+      center: [location.lng, location.lat],
+      zoom: 13,
+    });
   }, []);
 
   const handleToggleSave = useCallback(async (place) => {
@@ -80,6 +129,7 @@ export default function Explore() {
       navigate('/login', { state: { from: '/explore' } });
       return;
     }
+
     try {
       const nowSaved = await toggle(place);
       notify(nowSaved ? `Saved ${place.name}` : `Removed ${place.name}`);
@@ -96,12 +146,21 @@ export default function Explore() {
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <Box
           sx={{
-            width: { xs: '100%', md: 440 }, flexShrink: 0, display: { xs: mobileView === 'list' ? 'flex' : 'none', md: 'flex' },
-            flexDirection: 'column', borderRight: 1, borderColor: 'divider', minHeight: 0,
+            width: { xs: '100%', md: 440 },
+            flexShrink: 0,
+            display: { xs: mobileView === 'list' ? 'flex' : 'none', md: 'flex' },
+            flexDirection: 'column',
+            borderRight: 1,
+            borderColor: 'divider',
+            minHeight: 0,
           }}
         >
           <Stack spacing={1.5} sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
-            <SearchBox onPick={(loc) => mapRef.current?.flyTo({ center: [loc.lng, loc.lat], zoom: 13 })} />
+            <SearchBox
+              value={searchInput}
+              onValueChange={setSearchInput}
+              onPick={handleSearchPick}
+            />
             <PlaceFilters type={type} onType={setType} />
           </Stack>
 
@@ -111,6 +170,7 @@ export default function Explore() {
                 Location access denied. Search for a city to explore.
               </Alert>
             )}
+
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error.message}</Alert>}
             {notice && !error && <Alert severity="info" sx={{ mb: 2 }}>{notice}</Alert>}
 
@@ -130,23 +190,56 @@ export default function Explore() {
             ) : (
               <Stack spacing={1.5}>
                 {places.map((p) => (
-                  <PlaceCard key={p.id} place={p} selected={p.id === selectedId} saved={ids.has(p.id)} onSelect={selectPlace} onToggleSave={handleToggleSave} />
+                  <PlaceCard
+                    key={p.id}
+                    place={p}
+                    selected={p.id === selectedId}
+                    saved={ids.has(p.id)}
+                    onSelect={selectPlace}
+                    onToggleSave={handleToggleSave}
+                  />
                 ))}
               </Stack>
             )}
+
             <Attribution sx={{ mt: 3 }} />
           </Box>
         </Box>
 
-        <Box sx={{ flex: 1, position: 'relative', display: { xs: mobileView === 'map' ? 'block' : 'none', md: 'block' }, minWidth: 0 }}>
+        <Box
+          sx={{
+            flex: 1,
+            position: 'relative',
+            display: { xs: mobileView === 'map' ? 'block' : 'none', md: 'block' },
+            minWidth: 0,
+          }}
+        >
           <Suspense fallback={<Skeleton variant="rectangular" sx={{ height: '100%' }} />}>
             <MapView
-              mapRef={mapRef} places={places} selectedId={selectedId} onSelect={selectPlace}
-              onLoad={handleLoad} onMoveEnd={handleMoveEnd} dark={mode === 'dark'} visible={mobileView === 'map'}
+              mapRef={mapRef}
+              places={places}
+              selectedId={selectedId}
+              onSelect={selectPlace}
+              onLoad={handleLoad}
+              onMoveEnd={handleMoveEnd}
+              initialViewState={viewState}
+              dark={mode === 'dark'}
+              visible={mobileView === 'map'}
             />
           </Suspense>
+
           {needsSearch && (
-            <Button variant="contained" onClick={() => setSearchedBounds(latestBounds)} sx={{ position: 'absolute', top: 16, left: '50%', transform: 'translateX(-50%)', boxShadow: 3 }}>
+            <Button
+              variant="contained"
+              onClick={() => setSearchedBounds(latestBounds)}
+              sx={{
+                position: 'absolute',
+                top: 16,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                boxShadow: 3,
+              }}
+            >
               Search this area
             </Button>
           )}
@@ -154,9 +247,21 @@ export default function Explore() {
       </Box>
 
       <ToggleButtonGroup
-        value={mobileView} exclusive color="primary" size="small" aria-label="List or map view"
-        onChange={(_, v) => v && setMobileView(v)}
-        sx={{ display: { xs: 'flex', md: 'none' }, position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)', bgcolor: 'background.paper', boxShadow: 4 }}
+        value={mobileView}
+        exclusive
+        color="primary"
+        size="small"
+        aria-label="List or map view"
+        onChange={(_, value) => value && setMobileView(value)}
+        sx={{
+          display: { xs: 'flex', md: 'none' },
+          position: 'fixed',
+          bottom: 16,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          bgcolor: 'background.paper',
+          boxShadow: 4,
+        }}
       >
         <ToggleButton value="list"><ListAlt fontSize="small" sx={{ mr: 0.5 }} />List</ToggleButton>
         <ToggleButton value="map"><MapOutlined fontSize="small" sx={{ mr: 0.5 }} />Map</ToggleButton>
