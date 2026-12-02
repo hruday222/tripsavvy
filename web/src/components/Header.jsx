@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link as RouterLink, NavLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AppBar, Avatar, Badge, Box, Button, IconButton, Menu, MenuItem, Toolbar, Tooltip, Typography } from '@mui/material';
 import DarkModeOutlined from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlined from '@mui/icons-material/LightModeOutlined';
@@ -12,12 +12,13 @@ export default function Header({ wishlistCount = 0 }) {
   const { user, logOut } = useAuth();
   const { mode, toggle } = useColorMode();
   const navigate = useNavigate();
+  const location = useLocation();
   const [anchor, setAnchor] = useState(null);
 
   const handleLogout = async () => {
     setAnchor(null);
     await logOut();
-    navigate('/login');
+    navigate('/explore');
   };
 
   const initial = (user?.displayName || user?.email || '?')[0].toUpperCase();
@@ -54,13 +55,22 @@ export default function Header({ wishlistCount = 0 }) {
             {mode === 'dark' ? <LightModeOutlined /> : <DarkModeOutlined />}
           </IconButton>
         </Tooltip>
-        <IconButton onClick={(e) => setAnchor(e.currentTarget)} aria-label="Account menu">
-          <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: 15 }}>{initial}</Avatar>
-        </IconButton>
-        <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-          <MenuItem disabled sx={{ opacity: '1 !important', fontSize: 14 }}>{user?.email}</MenuItem>
-          <MenuItem onClick={handleLogout}>Log out</MenuItem>
-        </Menu>
+        {user ? (
+          <>
+            <IconButton onClick={(e) => setAnchor(e.currentTarget)} aria-label="Account menu">
+              <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: 15 }}>{initial}</Avatar>
+            </IconButton>
+            <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+              <MenuItem disabled sx={{ opacity: '1 !important', fontSize: 14 }}>{user.email}</MenuItem>
+              <MenuItem onClick={handleLogout}>Log out</MenuItem>
+            </Menu>
+          </>
+        ) : (
+          <>
+            <Button component={RouterLink} to="/login" state={{ from: location.pathname }} color="inherit">Log in</Button>
+            <Button component={RouterLink} to="/signup" state={{ from: location.pathname }} variant="contained">Sign up</Button>
+          </>
+        )}
       </Toolbar>
     </AppBar>
   );

@@ -2,7 +2,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PlaceCard from './PlaceCard';
 
-const place = { id: '1', name: 'Seeds Lounge', rating: 4.5, reviews: 410, price: '$$', ranking: '#3 of 100', photo: null, address: '1 Lake Rd', cuisines: ['Thai'], webUrl: null, website: null };
+const place = {
+  id: 'restaurants:abc', type: 'restaurants', name: 'Seeds Lounge', lat: 19.07, lng: 72.87,
+  categories: ['catering.restaurant'], address: '1 Lake Rd', city: 'Mumbai', website: null, phone: null,
+  openingHours: 'Mo-Su 09:00-22:00', cuisine: ['thai'], quality: 3,
+};
 
 describe('PlaceCard', () => {
   it('toggles the wishlist with an accessible, stateful button', async () => {
@@ -16,5 +20,17 @@ describe('PlaceCard', () => {
   it('reflects the saved state', () => {
     render(<PlaceCard place={place} saved onToggleSave={() => {}} />);
     expect(screen.getByRole('button', { name: /remove seeds lounge/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('shows what the data has and tolerates what it lacks', () => {
+    const bare = { ...place, id: 'hotels:x', type: 'hotels', cuisine: [], categories: ['accommodation.hotel'], address: null, city: null, openingHours: null };
+    render(<PlaceCard place={bare} />);
+    expect(screen.getByText('Hotel', { selector: 'span.MuiChip-label' })).toBeInTheDocument();
+    expect(screen.queryByText(/Lake Rd/)).not.toBeInTheDocument();
+  });
+  it('selects the place when the card body is clicked', async () => {
+    const onSelect = vi.fn();
+    render(<PlaceCard place={place} onSelect={onSelect} />);
+    await userEvent.click(screen.getByText('Seeds Lounge'));
+    expect(onSelect).toHaveBeenCalledWith(place);
   });
 });

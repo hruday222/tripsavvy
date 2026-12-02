@@ -1,15 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { config } from '../config';
 import { fetchPlaces } from '../services/placesApi';
-import { boundsKey } from '../utils/places';
+import { boundsKey, clampBounds } from '../utils/places';
 
 export function usePlaces(type, bounds) {
   return useQuery({
-    queryKey: ['places', type, config.useMock ? 'demo' : `${config.geoId}:${boundsKey(bounds)}`],
+    queryKey: ['places', type, boundsKey(bounds && clampBounds(bounds))],
     queryFn: ({ signal }) => fetchPlaces({ type, bounds, signal }),
-    enabled: config.useMock || !!bounds,
+    enabled: !!bounds,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: (count, err) => count < 1 && !(err.status >= 400 && err.status < 500),
   });
 }

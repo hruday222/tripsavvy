@@ -1,68 +1,15 @@
-/** Convert a raw Travel Advisor record into the shape the UI uses. Returns null for unusable records (ads, no coords). */
-export function normalizePlace(raw) {
-  if (!raw || !raw.name) return null;
-  const lat = Number(raw.latitude);
-  const lng = Number(raw.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+// The API caps a request at 0.5° per side; larger map views are shrunk around their centre.
+export const MAX_SPAN_DEG = 0.5;
 
-  return {
-    id: String(raw.location_id ?? `${raw.name}-${lat}-${lng}`),
-    name: raw.name.trim(),
-    lat,
-    lng,
-    rating: Number(raw.rating) || 0,
-    reviews: Number(raw.num_reviews) || 0,
-    price: raw.price_level || raw.price || null,
-    ranking: raw.ranking || null,
-    photo: raw.photo?.images?.large?.url ?? raw.photo?.images?.original?.url ?? null,
-    address: raw.address || null,
-    phone: raw.phone || null,
-    cuisines: (raw.cuisine ?? []).map((c) => c.name).filter(Boolean),
-    webUrl: raw.web_url || null,
-    website: raw.website || null,
+export function clampBounds(bounds, max = MAX_SPAN_DEG) {
+  const fit = (lo, hi) => {
+    if (hi - lo <= max) return [lo, hi];
+    const mid = (lo + hi) / 2;
+    return [mid - max / 2, mid + max / 2];
   };
-}
-
-export function dedupeById(places) {
-  const seen = new Set();
-  return places.filter((p) => (seen.has(p.id) ? false : seen.add(p.id)));
-}
-
-export function filterByMinRating(places, min) {
-  const threshold = Number(min) || 0;
-  return threshold > 0 ? places.filter((p) => p.rating >= threshold) : places;
-}
-
-export const SORT_OPTIONS = {
-  relevance: 'Relevance',
-  rating: 'Highest rated',
-  reviews: 'Most reviewed',
-};
-
-export function sortPlaces(places, sort) {
-  if (sort === 'rating') return [...places].sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
-  if (sort === 'reviews') return [...places].sort((a, b) => b.reviews - a.reviews);
-  return places;
-}
-
-/** Fields persisted to Firestore. Firestore rejects `undefined`, so everything is null-defaulted. */
-export function toSavedPlace(place) {
-  const { id, name, lat, lng, rating, reviews, price, ranking, photo, address, phone, cuisines, webUrl, website } = place;
-  return {
-    id, name,
-    lat: lat ?? null,
-    lng: lng ?? null,
-    rating: rating ?? 0,
-    reviews: reviews ?? 0,
-    price: price ?? null,
-    ranking: ranking ?? null,
-    photo: photo ?? null,
-    address: address ?? null,
-    phone: phone ?? null,
-    cuisines: cuisines ?? [],
-    webUrl: webUrl ?? null,
-    website: website ?? null,
-  };
+  const [south, north] = fit(bounds.sw.lat, bounds.ne.lat);
+  const [west, east] = fit(bounds.sw.lng, bounds.ne.lng);
+  return { sw: { lat: south, lng: west }, ne: { lat: north, lng: east } };
 }
 
 /** Round bounds so tiny pans reuse the same cache key. */
@@ -70,4 +17,24 @@ export function boundsKey(bounds) {
   if (!bounds) return null;
   const r = (n) => Math.round(n * 1000) / 1000;
   return [r(bounds.sw.lat), r(bounds.sw.lng), r(bounds.ne.lat), r(bounds.ne.lng)].join(',');
+}
+
+/** "catering.restaurant.thai" -> "Thai"; "accommodation.hotel" -> "Hotel". */
+export function humanizeCategory(category) {
+  const last = String(category ?? '').split('.').pop().replace(/_/g, ' ').trim();
+  return last ? last[0].toUpperCase() + last.slice(1) : '';
+}
+
+/** Chips for a card: cuisines for restaurants, otherwise the most specific categories. Max 3, no duplicates. */
+export function placeTags(place) {
+  const raw = place.cuisine?.length ? place.cuisine : (place.categories ?? []).map(humanizeCategory);
+  return [...new Set(raw.map((t) => String(t).replace(/_/g, ' ')).filter(Boolean))].slice(0, 3);
+}
+
+/** Human message when the API says results are partial, or null. */
+export function partialNotice(meta) {
+  if (!meta) return null;
+  if (meta.tilesFailed > 0) return 'Some areas could not be loaded right now. Results may be incomplete; try again shortly.';
+  if (meta.tilesPending > 0) return 'Still filling in this area. Pan or press "Search this area" again to load more.';
+  return null;
 }

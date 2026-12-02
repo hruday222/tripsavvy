@@ -40,6 +40,8 @@ export function AuthProvider({ children }) {
       googleSignIn: () => signInWithPopup(auth, new GoogleAuthProvider()),
       resetPassword: (email) => sendPasswordResetEmail(auth, email),
       logOut: () => signOut(auth),
+      // Fresh ID token for API calls; the SDK refreshes it automatically when it is close to expiry.
+      getToken: () => auth.currentUser?.getIdToken() ?? Promise.resolve(null),
     }),
     [user, loading],
   );

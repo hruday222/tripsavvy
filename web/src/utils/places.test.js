@@ -1,44 +1,43 @@
-import { boundsKey, dedupeById, filterByMinRating, normalizePlace, sortPlaces, toSavedPlace } from './places';
+import { boundsKey, clampBounds, humanizeCategory, partialNotice, placeTags } from './places';
 
-const raw = { location_id: '1', name: ' Cafe  ', latitude: '16.8', longitude: '96.1', rating: '4.5', num_reviews: '120', photo: { images: { large: { url: 'x.jpg' } } }, cuisine: [{ name: 'Thai' }] };
+const box = (s, w, n, e) => ({ sw: { lat: s, lng: w }, ne: { lat: n, lng: e } });
 
-describe('normalizePlace', () => {
-  it('converts string fields to numbers and trims the name', () => {
-    expect(normalizePlace(raw)).toMatchObject({ id: '1', name: 'Cafe', lat: 16.8, lng: 96.1, rating: 4.5, reviews: 120, photo: 'x.jpg', cuisines: ['Thai'] });
+describe('clampBounds', () => {
+  it('leaves small boxes alone', () => {
+    expect(clampBounds(box(19, 72.8, 19.1, 72.9))).toEqual(box(19, 72.8, 19.1, 72.9));
   });
-  it('drops ads (no name) and records with bad coordinates', () => {
-    expect(normalizePlace({ ad_position: 1 })).toBeNull();
-    expect(normalizePlace({ name: 'X', latitude: 'abc', longitude: '1' })).toBeNull();
-  });
-});
-
-describe('filtering and sorting', () => {
-  const places = [{ id: 'a', rating: 3, reviews: 10 }, { id: 'b', rating: 4.5, reviews: 5 }, { id: 'c', rating: 4, reviews: 50 }];
-  it('keeps places at or above the threshold (inclusive)', () => {
-    expect(filterByMinRating(places, 4).map((p) => p.id)).toEqual(['b', 'c']);
-    expect(filterByMinRating(places, 0)).toHaveLength(3);
-  });
-  it('sorts without mutating the input', () => {
-    expect(sortPlaces(places, 'rating').map((p) => p.id)).toEqual(['b', 'c', 'a']);
-    expect(sortPlaces(places, 'reviews').map((p) => p.id)).toEqual(['c', 'a', 'b']);
-    expect(places.map((p) => p.id)).toEqual(['a', 'b', 'c']);
-  });
-  it('dedupes by id', () => {
-    expect(dedupeById([{ id: '1' }, { id: '1' }, { id: '2' }])).toHaveLength(2);
-  });
-});
-
-describe('toSavedPlace', () => {
-  it('never produces undefined values (Firestore rejects them)', () => {
-    const saved = toSavedPlace({ id: '1', name: 'A', lat: 1, lng: 2 });
-    expect(Object.values(saved).every((v) => v !== undefined)).toBe(true);
+  it('shrinks oversized boxes around their centre, per axis', () => {
+    const out = clampBounds(box(18, 72, 20, 72.2)); // lat span 2, lng span 0.2
+    expect(out.sw.lat).toBeCloseTo(18.75);
+    expect(out.ne.lat).toBeCloseTo(19.25);
+    expect(out.sw.lng).toBe(72); // lng untouched
+    expect(out.ne.lng).toBe(72.2);
   });
 });
 
 describe('boundsKey', () => {
   it('treats tiny pans as the same cache key', () => {
-    const a = { sw: { lat: 1.00001, lng: 2.00001 }, ne: { lat: 3, lng: 4 } };
-    const b = { sw: { lat: 1.00002, lng: 2.00002 }, ne: { lat: 3, lng: 4 } };
-    expect(boundsKey(a)).toBe(boundsKey(b));
+    expect(boundsKey(box(1.00001, 2.00001, 3, 4))).toBe(boundsKey(box(1.00002, 2.00002, 3, 4)));
+  });
+  it('is null without bounds', () => expect(boundsKey(null)).toBeNull());
+});
+
+describe('humanizeCategory / placeTags', () => {
+  it('uses the last, most specific segment', () => {
+    expect(humanizeCategory('accommodation.hotel')).toBe('Hotel');
+    expect(humanizeCategory('tourism.sights.place_of_worship')).toBe('Place of worship');
+    expect(humanizeCategory(undefined)).toBe('');
+  });
+  it('prefers cuisine, falls back to categories, dedupes and caps at 3', () => {
+    expect(placeTags({ cuisine: ['thai', 'thai', 'indian', 'cafe', 'bar'] })).toEqual(['thai', 'indian', 'cafe']);
+    expect(placeTags({ cuisine: [], categories: ['tourism.attraction', 'tourism.sights.castle'] })).toEqual(['Attraction', 'Castle']);
+  });
+});
+
+describe('partialNotice', () => {
+  it('flags failed tiles before pending ones, and is null when complete', () => {
+    expect(partialNotice({ tilesFailed: 1, tilesPending: 2 })).toMatch(/could not be loaded/);
+    expect(partialNotice({ tilesFailed: 0, tilesPending: 2 })).toMatch(/Still filling/);
+    expect(partialNotice({ tilesFailed: 0, tilesPending: 0 })).toBeNull();
   });
 });

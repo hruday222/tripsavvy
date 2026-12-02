@@ -7,7 +7,7 @@ import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
 import NotFound from './pages/NotFound';
 
-// Authenticated pages are lazy so the login screen stays light.
+// Pages are lazy so the login screen stays light. Browsing is public; only the wishlist needs an account.
 const Explore = lazy(() => import('./pages/Explore'));
 const Wishlist = lazy(() => import('./pages/Wishlist'));
 
@@ -26,8 +26,8 @@ export default function App() {
           <Route path="/signup" element={<Signup />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
         </Route>
+        <Route path="/explore" element={<Explore />} />
         <Route element={<RequireAuth />}>
-          <Route path="/explore" element={<Explore />} />
           <Route path="/wishlist" element={<Wishlist />} />
         </Route>
         <Route path="/" element={<Navigate to="/explore" replace />} />

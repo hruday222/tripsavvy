@@ -1,7 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, CircularProgress, Skeleton, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import MapOutlined from '@mui/icons-material/MapOutlined';
 import ListAlt from '@mui/icons-material/ListAlt';
+import Attribution from '../components/Attribution';
 import Header from '../components/Header';
 import PlaceCard from '../components/PlaceCard';
 import PlaceFilters from '../components/PlaceFilters';
@@ -10,9 +12,10 @@ import { useColorMode } from '../context/ColorModeContext';
 import { useToast } from '../context/ToastContext';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { usePlaces } from '../hooks/usePlaces';
-import { useWishlist } from '../hooks/useWishlist';
+import { useToggleWishlist, useWishlistIds } from '../hooks/useWishlist';
+import { useAuth } from '../context/AuthContext';
 import { config } from '../config';
-import { boundsKey, filterByMinRating, sortPlaces } from '../utils/places';
+import { boundsKey, partialNotice } from '../utils/places';
 
 // Small box around a point, used to fetch places before (or without) the map reporting real bounds.
 const boxAround = (c, d = 0.04) => ({ ne: { lat: c.lat + d, lng: c.lng + d }, sw: { lat: c.lat - d, lng: c.lng - d } });
@@ -23,27 +26,29 @@ const MapView = lazy(() => import('../components/MapView'));
 export default function Explore() {
   const { mode } = useColorMode();
   const { notify } = useToast();
-  const { ids, toggle, items } = useWishlist();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { ids } = useWishlistIds();
+  const toggle = useToggleWishlist();
   const mapRef = useRef(null);
   const skipNextMove = useRef(false);
 
   const [type, setType] = useState('restaurants');
-  const [minRating, setMinRating] = useState(0);
-  const [sort, setSort] = useState('relevance');
   const [selectedId, setSelectedId] = useState(null);
   const [mobileView, setMobileView] = useState('list');
 
   const [searchedBounds, setSearchedBounds] = useState(null);
   const [latestBounds, setLatestBounds] = useState(null);
 
-  // Live mode: jump to the user's location once. Demo data is fixed to Yangon, so skip it there.
-  const { status: geoStatus, coords, locate } = useGeolocation({ auto: !config.useMock });
+  // Jump to the user's location once; denying it just leaves the default city.
+  const { status: geoStatus, coords, locate } = useGeolocation();
 
   // Until the map reports real bounds (it can't while hidden on mobile), search around the user / default centre
   // so the list never sits empty with no request made.
   const fallbackBounds = useMemo(() => boxAround(coords ?? config.defaultCenter), [coords]);
   const { data, isFetching, error } = usePlaces(type, searchedBounds ?? fallbackBounds);
-  const places = useMemo(() => sortPlaces(filterByMinRating(data ?? [], minRating), sort), [data, minRating, sort]);
+  const places = useMemo(() => data?.data ?? [], [data]);
+  const notice = partialNotice(data?.meta);
   useEffect(() => {
     if (coords) mapRef.current?.flyTo({ center: [coords.lng, coords.lat], zoom: 14 });
   }, [coords]);
@@ -65,12 +70,16 @@ export default function Explore() {
 
   const selectPlace = useCallback((place) => {
     setSelectedId(place.id);
-    if (place.lat == null || place.lng == null) return; // live v2 data has no coordinates
     skipNextMove.current = true;
     mapRef.current?.easeTo({ center: [place.lng, place.lat], duration: 500 });
   }, []);
 
   const handleToggleSave = useCallback(async (place) => {
+    if (!user) {
+      notify('Log in to save places to your wishlist.', 'info');
+      navigate('/login', { state: { from: '/explore' } });
+      return;
+    }
     try {
       const nowSaved = await toggle(place);
       notify(nowSaved ? `Saved ${place.name}` : `Removed ${place.name}`);
@@ -78,11 +87,11 @@ export default function Explore() {
       console.error(err);
       notify('Could not update your wishlist. Please try again.', 'error');
     }
-  }, [toggle, notify]);
+  }, [user, toggle, notify, navigate]);
 
   return (
     <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-      <Header wishlistCount={items.length} />
+      <Header wishlistCount={ids.size} />
 
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <Box
@@ -93,33 +102,21 @@ export default function Explore() {
         >
           <Stack spacing={1.5} sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
             <SearchBox onPick={(loc) => mapRef.current?.flyTo({ center: [loc.lng, loc.lat], zoom: 13 })} />
-            <PlaceFilters type={type} onType={setType} minRating={minRating} onMinRating={setMinRating} sort={sort} onSort={setSort} />
+            <PlaceFilters type={type} onType={setType} />
           </Stack>
 
           <Box sx={{ flex: 1, overflowY: 'auto', p: 2, pb: { xs: 9, md: 2 } }}>
-            {config.useMock && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Showing demo data (Yangon). Add a RapidAPI key in <code>.env.local</code> for live results.
-              </Alert>
-            )}
             {geoStatus === 'denied' && (
               <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={locate}>Retry</Button>}>
                 Location access denied. Search for a city to explore.
               </Alert>
             )}
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error.message}</Alert>}
-            {!config.useMock && places.length > 0 && places.every((p) => p.lat == null) && (
-              <Alert severity="info" sx={{ mb: 2 }}>Live results don't include coordinates, so they appear in the list but not as map pins.</Alert>
-            )}
-            {!config.useMock && places.length > 0 && places.every((p) => p.lat == null) && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Live results cover the visible map area. The API doesn't return coordinates, so pins aren't shown.
-              </Alert>
-            )}
+            {notice && !error && <Alert severity="info" sx={{ mb: 2 }}>{notice}</Alert>}
 
             <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: 'center' }} aria-live="polite">
               <Typography variant="body2" color="text.secondary">
-                {data ? `${places.length} place${places.length === 1 ? '' : 's'}` : ''}
+                {data ? `${data.meta.total} place${data.meta.total === 1 ? '' : 's'}${places.length < data.meta.total ? ` (showing ${places.length})` : ''}` : ''}
               </Typography>
               {isFetching && <CircularProgress size={14} />}
             </Stack>
@@ -128,7 +125,7 @@ export default function Explore() {
               <Stack spacing={1.5}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} variant="rounded" height={140} />)}</Stack>
             ) : places.length === 0 && !isFetching ? (
               <Typography color="text.secondary" sx={{ textAlign: 'center', mt: 6 }}>
-                No places match. Try a lower rating filter or move the map.
+                No places found here. Try another category or move the map.
               </Typography>
             ) : (
               <Stack spacing={1.5}>
@@ -137,6 +134,7 @@ export default function Explore() {
                 ))}
               </Stack>
             )}
+            <Attribution sx={{ mt: 3 }} />
           </Box>
         </Box>
 
@@ -147,7 +145,7 @@ export default function Explore() {
               onLoad={handleLoad} onMoveEnd={handleMoveEnd} dark={mode === 'dark'} visible={mobileView === 'map'}
             />
           </Suspense>
-          {needsSearch && !config.useMock && (
+          {needsSearch && (
             <Button variant="contained" onClick={() => setSearchedBounds(latestBounds)} sx={{ position: 'absolute', top: 16, left: '50%', transform: 'translateX(-50%)', boxShadow: 3 }}>
               Search this area
             </Button>

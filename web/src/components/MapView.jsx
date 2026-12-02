@@ -3,6 +3,7 @@ import Map, { GeolocateControl, Marker, NavigationControl, Popup } from 'react-m
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { Box, Typography } from '@mui/material';
 import { config } from '../config';
+import { TYPE_META } from './typeMeta';
 
 const toBounds = (map) => {
   const b = map.getBounds();
@@ -42,21 +43,25 @@ export default function MapView({ mapRef, places, selectedId, onSelect, onMoveEn
       <NavigationControl position="bottom-right" showCompass={false} />
       <GeolocateControl position="bottom-right" trackUserLocation={false} />
 
-      {mappable.map((p) => (
-        <Marker key={p.id} longitude={p.lng} latitude={p.lat} anchor="bottom" onClick={(e) => { e.originalEvent.stopPropagation(); onSelect(p); }}>
-          <Box
-            role="button"
-            aria-label={`${p.name}, rated ${p.rating}`}
-            sx={{
-              px: 1, py: 0.25, borderRadius: 4, fontSize: 12, fontWeight: 700, cursor: 'pointer', boxShadow: 2, whiteSpace: 'nowrap',
-              bgcolor: p.id === selectedId ? 'secondary.main' : 'primary.main', color: '#fff',
-              transform: p.id === selectedId ? 'scale(1.2)' : 'none', transition: 'transform .15s',
-            }}
-          >
-            {p.rating ? p.rating.toFixed(1) : '–'}
-          </Box>
-        </Marker>
-      ))}
+      {mappable.map((p) => {
+        const { Icon, color } = TYPE_META[p.type] ?? TYPE_META.attractions;
+        const active = p.id === selectedId;
+        return (
+          <Marker key={p.id} longitude={p.lng} latitude={p.lat} anchor="bottom" style={{ zIndex: active ? 2 : 1 }} onClick={(e) => { e.originalEvent.stopPropagation(); onSelect(p); }}>
+            <Box
+              role="button"
+              aria-label={p.name}
+              sx={{
+                width: 28, height: 28, borderRadius: '50% 50% 50% 0', transform: `rotate(-45deg) scale(${active ? 1.3 : 1})`,
+                display: 'grid', placeItems: 'center', bgcolor: color, color: '#fff', cursor: 'pointer', boxShadow: 2,
+                border: '2px solid', borderColor: active ? 'common.white' : 'transparent', transition: 'transform .15s',
+              }}
+            >
+              <Icon sx={{ fontSize: 15, transform: 'rotate(45deg)' }} />
+            </Box>
+          </Marker>
+        );
+      })}
 
       {selected && (
         <Popup longitude={selected.lng} latitude={selected.lat} anchor="bottom" offset={28} closeButton={false} closeOnClick={false}>

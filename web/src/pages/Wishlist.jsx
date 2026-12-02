@@ -1,12 +1,15 @@
 import { Link as RouterLink } from 'react-router-dom';
-import { Box, Button, Container, Skeleton, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Skeleton, Typography } from '@mui/material';
+import Attribution from '../components/Attribution';
 import Header from '../components/Header';
 import PlaceCard from '../components/PlaceCard';
 import { useToast } from '../context/ToastContext';
-import { useWishlist } from '../hooks/useWishlist';
+import { useToggleWishlist, useWishlistIds, useWishlistItems } from '../hooks/useWishlist';
 
 export default function Wishlist() {
-  const { items, ids, loading, toggle } = useWishlist();
+  const { items, loading, error } = useWishlistItems();
+  const { ids } = useWishlistIds();
+  const toggle = useToggleWishlist();
   const { notify } = useToast();
 
   const remove = async (place) => {
@@ -20,11 +23,13 @@ export default function Wishlist() {
 
   return (
     <>
-      <Header wishlistCount={items.length} />
+      <Header wishlistCount={ids.size} />
       <Container maxWidth="lg" sx={{ py: 4 }}>
         <Typography variant="h4" component="h1" gutterBottom>Your wishlist</Typography>
 
-        {loading ? (
+        {error ? (
+          <Alert severity="error">{error.message}</Alert>
+        ) : loading ? (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
             {[0, 1, 2].map((i) => <Skeleton key={i} variant="rounded" height={140} />)}
           </Box>
@@ -37,10 +42,11 @@ export default function Wishlist() {
         ) : (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
             {items.map((p) => (
-              <PlaceCard key={p.id} place={{ cuisines: [], reviews: 0, rating: 0, ...p }} saved={ids.has(p.id)} onToggleSave={remove} />
+              <PlaceCard key={p.id} place={p} saved onToggleSave={remove} />
             ))}
           </Box>
         )}
+        <Attribution sx={{ mt: 6 }} />
       </Container>
     </>
   );

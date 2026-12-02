@@ -1,7 +1,7 @@
 # Progress and handoff
 
 ## Goal
-Portfolio project for a full-stack role (Node/Express, Postgres/Knex, REST, deployed). Companion project cpa-copilot
+Portfolio project for a full-stack role (Node/Express, Postgres/Knex, REST, deployed).
 covers Next.js + TypeScript + AI orchestration. Owner plans to read and re-implement later parts to own the code.
 
 ## Decisions
@@ -15,7 +15,8 @@ covers Next.js + TypeScript + AI orchestration. Owner plans to read and re-imple
 - api skeleton, config validation, migrations (`places`, `fetched_tiles`, composite index), tile math, Geoapify client,
   Knex repo, places service, `/health`, `/api/places`, error handling, rate limit, request ids.
 - 25 tests (21 unit, 4 Postgres integration). `EXPLAIN ANALYZE` evidence in `api/README.md`.
-- NOT yet verified: real Geoapify calls (sandbox had no network). First real call is the true test.
+- Real Geoapify calls verified locally. Restaurant, hotel, and attraction requests returned valid
+  results; progressive tile fetching and PostgreSQL caching were confirmed across requests.
 
 ## Done (layer 2)
 - Firebase ID token verification via `jose` + Google JWKS (needs only FIREBASE_PROJECT_ID), `requireAuth` middleware,
@@ -23,12 +24,25 @@ covers Next.js + TypeScript + AI orchestration. Owner plans to read and re-imple
   PUT/DELETE /api/wishlist/:placeId). User id always comes from the verified token, never from the client.
 - 41 tests pass (33 unit + 8 against real Postgres), including negative auth cases (expired, wrong audience/issuer/key).
 
+## Done (layer 3)
+- Web now talks only to the API. Removed Firestore, RapidAPI/Tripadvisor code, demo data, `firestore.rules`.
+- `services/apiClient.js` (ApiError, friendly 429/network messages), `placesApi` (map bounds -> API query, oversized
+  viewports shrunk to the API's 0.5 degree cap), `wishlistApi` (bearer token from `AuthContext.getToken()`).
+- Browsing is public (`/explore`); only `/wishlist` is behind `RequireAuth`. Logged-out users get Log in / Sign up in the
+  header, and tapping a heart sends them to login and back.
+- Wishlist: TanStack Query with an optimistic ids list (instant heart, rollback on error), items list refetched after changes.
+- Pins and cards are synced (select either, the other highlights and scrolls). Pins/cards use per-type colour + icon since
+  the data has no photos or ratings. Rating filter and sort were removed (no ratings in Geoapify data).
+- Partial results from the API (`tilesFailed` / `tilesPending`) show an info notice; header count shows `meta.total`.
+- Attribution footer (OpenStreetMap contributors + Geoapify) on Explore and Wishlist.
+- Web: lint clean, 24 tests pass, build OK. - Web lint, 24 tests, and production build passed. Browser tested locally against the running API;
+Explore rendered successfully with Mapbox and Firebase configured.
+
 ## Next layers
-3. Frontend: remove Firestore/RapidAPI code, call the API, pins + cards synced, public browse, category placeholders,
-   attribution footer, wishlist via API.
 4. Deploy: `render.yaml` (API), Neon (DB), Vercel (web), env/CORS, README screenshots + live link, CI green.
 5. Later: user ratings, insights page (SQL aggregates + Recharts + paginated table), TypeScript for web, stale-tile refresh job.
 
 ## Open items for the owner
 - Create Geoapify key, Neon (or Render) Postgres, Firebase project already exists.
-- Revoke the old leaked RapidAPI/Mapbox/Auth0 keys; delete the old Firestore `Wishlist` collection (plaintext passwords).
+- Revoke old exposed RapidAPI/Mapbox/Auth0 credentials. Investigate the legacy Firestore Wishlist
+collection and its contents before deciding whether to migrate, preserve, or delete it.
