@@ -8,7 +8,13 @@ import { type Tile, tileKey, tilesForBounds } from '../src/services/tiles.js';
 import type { Place } from '../src/types.js';
 
 const logger = pino({ level: 'silent' });
-const opts = { tileDeg: 0.05, tileTtlMs: 1000 * 60 * 60, maxTilesPerRequest: 2, providerLimit: 100 };
+const opts = {
+  tileDeg: 0.05,
+  tileTtlMs: 1000 * 60 * 60,
+  truncatedTileTtlMs: 1000 * 60 * 10,
+  maxTilesPerRequest: 2,
+  providerLimit: 100,
+};
 // ~3 tiles wide, 1 tall
 const bounds = { west: 72.81, south: 18.91, east: 72.94, north: 18.93 };
 const query = { type: 'restaurants' as const, bounds, limit: 50, offset: 0 };
@@ -183,5 +189,38 @@ describe('placesService', () => {
 
     expect(res.meta.tilesFailed).toBe(3);
     expect(res.meta.truncatedTiles).toBe(1);
+  });
+
+  it('refetches truncated tiles after their shorter TTL expires', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const now = Date.now();
+
+    const initial = Object.fromEntries(
+      tiles.map((tile) => [
+        tileKey(tile),
+        freshTile(true, new Date(now - opts.truncatedTileTtlMs - 1000)),
+      ]),
+    );
+
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({
+        places: [],
+        truncated: false,
+      }),
+    };
+
+    const { repo } = fakeRepo(initial);
+
+    const res = await createPlacesService(
+      repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+      () => now,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).toHaveBeenCalledTimes(3);
+    expect(res.meta.tilesFetched).toBe(3);
+    expect(res.meta.truncatedTiles).toBe(0);
   });
 });

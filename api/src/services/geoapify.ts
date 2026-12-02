@@ -1,8 +1,10 @@
+
 import { AppError } from '../errors.js';
 import type { Bounds, Place, PlaceType } from '../types.js';
 
 const BASE_URL = 'https://api.geoapify.com/v2/places';
 const REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_PAGES = 2;
 
 export const CATEGORY_BY_TYPE: Record<PlaceType, string> = {
   restaurants: 'catering.restaurant',
@@ -11,14 +13,17 @@ export const CATEGORY_BY_TYPE: Record<PlaceType, string> = {
 };
 
 type Props = Record<string, unknown>;
-const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const str = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() ? v.trim() : null;
 
 function splitList(v: unknown): string[] {
   const s = str(v);
-  return s ? s.split(/[;,]/).map((x) => x.trim().replace(/_/g, ' ')).filter(Boolean) : [];
+  return s
+    ? s.split(/[;,]/).map((x) => x.trim().replace(/_/g, ' ')).filter(Boolean)
+    : [];
 }
 
-/** Map one Geoapify GeoJSON feature to our Place. Unnamed features (common in OSM) are dropped. */
+/** Map one Geoapify GeoJSON feature to our Place. */
 export function featureToPlace(feature: unknown, type: PlaceType): Place | null {
   const f = feature as { properties?: Props } | null;
   const p = f?.properties;
@@ -28,7 +33,10 @@ export function featureToPlace(feature: unknown, type: PlaceType): Place | null 
   const providerId = str(p.place_id);
   const lat = Number(p.lat);
   const lng = Number(p.lon);
-  if (!name || !providerId || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  if (!name || !providerId || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
 
   const raw = ((p.datasource as { raw?: Props } | undefined)?.raw ?? {}) as Props;
   const contact = (p.contact ?? {}) as Props;
@@ -45,25 +53,33 @@ export function featureToPlace(feature: unknown, type: PlaceType): Place | null 
     name,
     lat,
     lng,
-    categories: Array.isArray(p.categories) ? p.categories.filter((c): c is string => typeof c === 'string') : [],
+    categories: Array.isArray(p.categories)
+      ? p.categories.filter((c): c is string => typeof c === 'string')
+      : [],
     address,
     city: str(p.city),
     website,
     phone,
     openingHours,
     cuisine,
-    quality: [website, phone, openingHours, address].filter(Boolean).length + (cuisine.length ? 1 : 0),
+    quality: [website, phone, openingHours, address].filter(Boolean).length
+      + (cuisine.length ? 1 : 0),
   };
 }
 
 export interface TileFetch {
   places: Place[];
-  /** The provider returned a full page, so this tile may contain more places than we stored. */
+  /** True means the configured pagination cap was reached while another page may exist. */
   truncated: boolean;
 }
 
 export interface PlaceProvider {
-  fetchTile(type: PlaceType, bounds: Bounds, limit: number, signal?: AbortSignal): Promise<TileFetch>;
+  fetchTile(
+    type: PlaceType,
+    bounds: Bounds,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<TileFetch>;
 }
 
 export class GeoapifyClient implements PlaceProvider {
@@ -71,16 +87,17 @@ export class GeoapifyClient implements PlaceProvider {
     private readonly apiKey: string,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly timeoutMs = REQUEST_TIMEOUT_MS,
-  ) { }
+    private readonly maxPages = DEFAULT_MAX_PAGES,
+  ) {
+    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10) {
+      throw new Error('Geoapify maxPages must be an integer between 1 and 10');
+    }
+  }
 
-  async fetchTile(type: PlaceType, b: Bounds, limit: number, signal?: AbortSignal): Promise<TileFetch> {
-    const params = new URLSearchParams({
-      categories: CATEGORY_BY_TYPE[type],
-      filter: `rect:${b.west},${b.south},${b.east},${b.north}`,
-      limit: String(limit),
-      apiKey: this.apiKey,
-    });
-
+  private async fetchPage(
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<{ features: unknown[]; count: number }> {
     const controller = new AbortController();
     let timedOut = false;
 
@@ -98,27 +115,28 @@ export class GeoapifyClient implements PlaceProvider {
     }, this.timeoutMs);
 
     try {
-      const res = await this.fetchImpl(`${BASE_URL}?${params}`, {
-        signal: controller.signal,
-      });
+      const res = await this.fetchImpl(url, { signal: controller.signal });
 
       if (res.status === 429) {
-        throw new AppError(503, 'UPSTREAM_RATE_LIMITED', 'Places provider rate limit reached');
+        throw new AppError(
+          503,
+          'UPSTREAM_RATE_LIMITED',
+          'Places provider rate limit reached',
+        );
       }
 
       if (!res.ok) {
-        throw new AppError(502, 'UPSTREAM_ERROR', `Places provider returned HTTP ${res.status}`);
+        throw new AppError(
+          502,
+          'UPSTREAM_ERROR',
+          `Places provider returned HTTP ${res.status}`,
+        );
       }
 
-      const json = (await res.json()) as { features?: unknown[] };
-      const features = json.features ?? [];
-      const seen = new Set<string>();
+      const json = await res.json() as { features?: unknown };
+      const features = Array.isArray(json.features) ? json.features : [];
 
-      const places = features
-        .map((f) => featureToPlace(f, type))
-        .filter((p): p is Place => p !== null && !seen.has(p.id) && !!seen.add(p.id));
-
-      return { places, truncated: features.length >= limit };
+      return { features, count: features.length };
     } catch (error) {
       if (timedOut) {
         throw new AppError(
@@ -133,5 +151,55 @@ export class GeoapifyClient implements PlaceProvider {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', onAbort);
     }
+  }
+
+  async fetchTile(
+    type: PlaceType,
+    b: Bounds,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<TileFetch> {
+    const baseParams = new URLSearchParams({
+      categories: CATEGORY_BY_TYPE[type],
+      filter: `rect:${b.west},${b.south},${b.east},${b.north}`,
+      limit: String(limit),
+      apiKey: this.apiKey,
+    });
+
+    const placesById = new Map<string, Place>();
+    let truncated = false;
+
+    for (let page = 0; page < this.maxPages; page++) {
+      if (signal?.aborted) {
+        throw new DOMException('The operation was aborted', 'AbortError');
+      }
+
+      const params = new URLSearchParams(baseParams);
+      params.set('offset', String(page * limit));
+
+      const { features, count } = await this.fetchPage(
+        `${BASE_URL}?${params}`,
+        signal,
+      );
+
+      for (const feature of features) {
+        const place = featureToPlace(feature, type);
+        if (place) placesById.set(place.id, place);
+      }
+
+      // A short page means there are no more results for this query.
+      if (count < limit) {
+        truncated = false;
+        break;
+      }
+
+      // A full final permitted page means more results may exist.
+      truncated = page === this.maxPages - 1;
+    }
+
+    return {
+      places: [...placesById.values()],
+      truncated,
+    };
   }
 }

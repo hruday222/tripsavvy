@@ -30,6 +30,7 @@ export interface PlacesResult {
 export interface PlacesServiceOptions {
   tileDeg: number;
   tileTtlMs: number;
+  truncatedTileTtlMs: number;
   maxTilesPerRequest: number;
   providerLimit: number;
 }
@@ -70,7 +71,14 @@ export function createPlacesService(
 
       const needed = tiles.filter((t) => {
         const cached = fetched.get(tileKey(t));
-        return !cached || now() - cached.fetchedAt.getTime() > opts.tileTtlMs;
+
+        if (!cached) return true;
+
+        const ttl = cached.truncated
+          ? opts.truncatedTileTtlMs
+          : opts.tileTtlMs;
+
+        return now() - cached.fetchedAt.getTime() > ttl;
       });
 
       const center = { lat: (bounds.south + bounds.north) / 2, lng: (bounds.west + bounds.east) / 2 };

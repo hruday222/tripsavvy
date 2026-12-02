@@ -111,4 +111,127 @@ describe('GeoapifyClient', () => {
 
     await expect(request).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('paginates until a short page is returned', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          features: Array.from({ length: 3 }, (_, i) => ({
+            type: 'Feature',
+            properties: {
+              name: `Place ${i}`,
+              place_id: `id-${i}`,
+              lat: 18.92,
+              lon: 72.83,
+            },
+          })),
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          features: [{
+            type: 'Feature',
+            properties: {
+              name: 'Place 4',
+              place_id: 'id-4',
+              lat: 18.92,
+              lon: 72.83,
+            },
+          }],
+        }),
+      });
+
+    const client = new GeoapifyClient(
+      'KEY',
+      fetchImpl as unknown as typeof fetch,
+      1000,
+      3,
+    );
+
+    const out = await client.fetchTile('restaurants', bounds, 3);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(out.places).toHaveLength(4);
+    expect(out.truncated).toBe(false);
+
+    const firstUrl = new URL(fetchImpl.mock.calls[0]![0] as string);
+    const secondUrl = new URL(fetchImpl.mock.calls[1]![0] as string);
+
+    expect(firstUrl.searchParams.get('offset')).toBe('0');
+    expect(secondUrl.searchParams.get('offset')).toBe('3');
+  });
+
+  it('marks a tile truncated when the configured page cap is reached', async () => {
+    const page = {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        features: Array.from({ length: 3 }, (_, i) => ({
+          type: 'Feature',
+          properties: {
+            name: `Place ${i}`,
+            place_id: `id-${i}`,
+            lat: 18.92,
+            lon: 72.83,
+          },
+        })),
+      }),
+    };
+
+    const fetchImpl = vi.fn()
+      .mockResolvedValue(page)
+      .mockResolvedValue(page);
+
+    const client = new GeoapifyClient(
+      'KEY',
+      fetchImpl as unknown as typeof fetch,
+      1000,
+      2,
+    );
+
+    const out = await client.fetchTile('restaurants', bounds, 3);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(out.truncated).toBe(true);
+  });
+
+  it('deduplicates places across pages', async () => {
+    const feature = {
+      type: 'Feature',
+      properties: {
+        name: 'Repeated Place',
+        place_id: 'same-id',
+        lat: 18.92,
+        lon: 72.83,
+      },
+    };
+
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ features: [feature, feature] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ features: [] }),
+      });
+
+    const client = new GeoapifyClient(
+      'KEY',
+      fetchImpl as unknown as typeof fetch,
+      1000,
+      2,
+    );
+
+    const out = await client.fetchTile('restaurants', bounds, 2);
+
+    expect(out.places).toHaveLength(1);
+    expect(out.truncated).toBe(false);
+  });
 });

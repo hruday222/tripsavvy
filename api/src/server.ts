@@ -21,10 +21,16 @@ if (config.migrateOnBoot) {
 const repo = new KnexPlacesRepo(db);
 const placesService = createPlacesService(
   repo,
-  new GeoapifyClient(config.geoapifyApiKey),
+  new GeoapifyClient(
+    config.geoapifyApiKey,
+    fetch,
+    undefined,
+    config.geoapifyMaxPages,
+  ),
   {
     tileDeg: config.tileDeg,
     tileTtlMs: config.tileTtlMs,
+    truncatedTileTtlMs: config.truncatedTileTtlMs,
     maxTilesPerRequest: config.maxTilesPerRequest,
     providerLimit: config.geoapifyLimit,
   },
