@@ -70,4 +70,54 @@ describe('PlaceCard', () => {
     expect(screen.queryByRole('link', { name: /visit seeds lounge website/i }))
       .not.toBeInTheDocument();
   });
+
+
+  it('renders long place names without applying single-line truncation', () => {
+    const longName = 'The Very Interesting Restaurant With A Long Business Name';
+
+    render(
+      <PlaceCard
+        place={{ ...place, name: longName }}
+      />,
+    );
+
+    const heading = screen.getByText(longName);
+
+    expect(heading).toBeInTheDocument();
+    expect(heading).not.toHaveClass('MuiTypography-noWrap');
+  });
+
+  it('renders long addresses and opening hours without single-line truncation', () => {
+    const longAddress = 'Building 12, Floor 4, Western Express Highway, Goregaon East, Mumbai';
+    const longHours = 'Monday to Sunday, 09:00 AM to 11:30 PM, including public holidays';
+
+    render(
+      <PlaceCard
+        place={{
+          ...place,
+          address: longAddress,
+          city: '',
+          openingHours: longHours,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(longAddress)).not.toHaveClass('MuiTypography-noWrap');
+    expect(screen.getByText(longHours)).not.toHaveClass('MuiTypography-noWrap');
+  });
+
+  it('wraps category tags instead of hiding overflowing tags', () => {
+    render(
+      <PlaceCard
+        place={{
+          ...place,
+          cuisine: ['thai', 'indian', 'chinese'],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('thai')).toBeInTheDocument();
+    expect(screen.getByText('indian')).toBeInTheDocument();
+    expect(screen.getByText('chinese')).toBeInTheDocument();
+  });
 });
