@@ -45,7 +45,7 @@ const app = createApp({
   verifier: createFirebaseVerifier(config.firebaseProjectId),
   ping: () => repo.ping(),
 });
-const server = app.listen(config.port, () => logger.info({ port: config.port }, 'api listening'));
+const server = app.listen(config.port, '0.0.0.0', () => logger.info({ port: config.port }, 'api listening'));
 
 const shutdown = (signal: string) => {
   logger.info({ signal }, 'shutting down');
