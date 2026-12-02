@@ -1,13 +1,20 @@
+
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlaceProvider } from '../src/services/geoapify.js';
 import { createPlacesService } from '../src/services/placesService.js';
-import type { PlacesRepo } from '../src/services/repo.js';
-import { type Tile, tileKey } from '../src/services/tiles.js';
+import type { FetchedTile, PlacesRepo } from '../src/services/repo.js';
+import { type Tile, tileKey, tilesForBounds } from '../src/services/tiles.js';
 import type { Place } from '../src/types.js';
 
 const logger = pino({ level: 'silent' });
-const opts = { tileDeg: 0.05, tileTtlMs: 1000 * 60 * 60, maxTilesPerRequest: 2, providerLimit: 100 };
+const opts = {
+  tileDeg: 0.05,
+  tileTtlMs: 1000 * 60 * 60,
+  truncatedTileTtlMs: 1000 * 60 * 10,
+  maxTilesPerRequest: 2,
+  providerLimit: 100,
+};
 // ~3 tiles wide, 1 tall
 const bounds = { west: 72.81, south: 18.91, east: 72.94, north: 18.93 };
 const query = { type: 'restaurants' as const, bounds, limit: 50, offset: 0 };
@@ -17,16 +24,28 @@ const place = (id: string): Place => ({
   website: null, phone: null, openingHours: null, cuisine: [], quality: 0,
 });
 
-function fakeRepo(initial: Record<string, Date> = {}) {
+function fakeRepo(initial: Record<string, FetchedTile> = {}) {
   const fetched = new Map(Object.entries(initial));
   const saved: Tile[] = [];
+
   const repo: PlacesRepo = {
     fetchedTiles: async () => fetched,
-    saveTile: async (_t, tile) => { saved.push(tile); fetched.set(tileKey(tile), new Date()); },
+    saveTile: async (_type, tile, _places, truncated) => {
+      saved.push(tile);
+      fetched.set(tileKey(tile), {
+        fetchedAt: new Date(),
+        truncated,
+      });
+    },
     query: async () => ({ rows: [place('a')], total: 1 }),
     ping: async () => undefined,
   };
-  return { repo, saved };
+
+  return { repo, saved, fetched };
+}
+
+function freshTile(truncated = false, fetchedAt = new Date()): FetchedTile {
+  return { fetchedAt, truncated };
 }
 
 describe('placesService', () => {
@@ -42,18 +61,22 @@ describe('placesService', () => {
   it('does not call the provider for fresh tiles, but refetches stale ones', async () => {
     const provider: PlaceProvider = { fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }) };
     const now = Date.now();
-    // Prime every tile in view as fresh
     const first = fakeRepo();
     const svc0 = createPlacesService(first.repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger, () => now);
     await svc0.getPlaces(query);
     const calls = (provider.fetchTile as ReturnType<typeof vi.fn>).mock.calls.length;
     expect(calls).toBe(3);
 
-    await svc0.getPlaces(query); // all fresh now
+    await svc0.getPlaces(query);
     expect((provider.fetchTile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
 
-    // Same data, but the clock moved past the TTL
-    const later = createPlacesService(first.repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger, () => now + opts.tileTtlMs + 1);
+    const later = createPlacesService(
+      first.repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+      () => now + opts.tileTtlMs + 60_000,
+    );
     await later.getPlaces(query);
     expect((provider.fetchTile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 3);
   });
@@ -70,7 +93,10 @@ describe('placesService', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const provider: PlaceProvider = {
-      fetchTile: vi.fn().mockImplementation(async () => { await gate; return { places: [], truncated: false }; }),
+      fetchTile: vi.fn().mockImplementation(async () => {
+        await gate;
+        return { places: [], truncated: false };
+      }),
     };
     const { repo } = fakeRepo();
     const svc = createPlacesService(repo, provider, { ...opts, maxTilesPerRequest: 1 }, logger);
@@ -82,10 +108,119 @@ describe('placesService', () => {
     expect((provider.fetchTile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
-  it('counts truncated tiles', async () => {
+  it('counts truncated tiles fetched during the current request', async () => {
     const provider: PlaceProvider = { fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: true }) };
     const { repo } = fakeRepo();
     const res = await createPlacesService(repo, provider, opts, logger).getPlaces(query);
     expect(res.meta.truncatedTiles).toBe(2);
+  });
+
+  it('reports truncation metadata from previously cached tiles', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const initial = Object.fromEntries(
+      tiles.map((tile, index) => [
+        tileKey(tile),
+        freshTile(index === 0),
+      ]),
+    );
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }),
+    };
+    const { repo } = fakeRepo(initial);
+
+    const res = await createPlacesService(
+      repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).not.toHaveBeenCalled();
+    expect(res.meta.truncatedTiles).toBe(1);
+  });
+
+  it('clears cached truncation metadata after a successful refetch returns complete results', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const now = Date.now();
+    const initial = Object.fromEntries(
+      tiles.map((tile, index) => [
+        tileKey(tile),
+        freshTile(index === 0, new Date(now - opts.tileTtlMs - 1)),
+      ]),
+    );
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }),
+    };
+    const { repo } = fakeRepo(initial);
+
+    const res = await createPlacesService(
+      repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+      () => now,
+    ).getPlaces(query);
+
+    expect(res.meta.tilesFetched).toBe(3);
+    expect(res.meta.truncatedTiles).toBe(0);
+  });
+
+  it('preserves cached truncation metadata when a refetch fails', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const now = Date.now();
+    const initial = Object.fromEntries(
+      tiles.map((tile, index) => [
+        tileKey(tile),
+        freshTile(index === 0, new Date(now - opts.tileTtlMs - 1)),
+      ]),
+    );
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockRejectedValue(new Error('boom')),
+    };
+    const { repo } = fakeRepo(initial);
+
+    const res = await createPlacesService(
+      repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+      () => now,
+    ).getPlaces(query);
+
+    expect(res.meta.tilesFailed).toBe(3);
+    expect(res.meta.truncatedTiles).toBe(1);
+  });
+
+  it('refetches truncated tiles after their shorter TTL expires', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const now = Date.now();
+
+    const initial = Object.fromEntries(
+      tiles.map((tile) => [
+        tileKey(tile),
+        freshTile(true, new Date(now - opts.truncatedTileTtlMs - 1000)),
+      ]),
+    );
+
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({
+        places: [],
+        truncated: false,
+      }),
+    };
+
+    const { repo } = fakeRepo(initial);
+
+    const res = await createPlacesService(
+      repo,
+      provider,
+      { ...opts, maxTilesPerRequest: 10 },
+      logger,
+      () => now,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).toHaveBeenCalledTimes(3);
+    expect(res.meta.tilesFetched).toBe(3);
+    expect(res.meta.truncatedTiles).toBe(0);
   });
 });

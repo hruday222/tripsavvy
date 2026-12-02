@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Autocomplete, InputAdornment, TextField } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -5,36 +6,67 @@ import { useDebounce } from '../hooks/useDebounce';
 import { searchLocations } from '../services/geocoding';
 import { config } from '../config';
 
-export default function SearchBox({ onPick }) {
-  const [input, setInput] = useState('');
-  const [options, setOptions] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const query = useDebounce(input, 300);
+export default function SearchBox({ onPick, value = '', onValueChange }) {
+  const [result, setResult] = useState({ query: '', options: [] });
+  const query = useDebounce(value, 300);
+
+  const currentQuery = value.trim();
+  const debouncedQuery = query.trim();
+  const hasSearchQuery = currentQuery.length >= 2;
+  const queryIsSettled = currentQuery === debouncedQuery;
+
+  const isLoading = hasSearchQuery
+    && (!queryIsSettled || result.query !== debouncedQuery);
+
+  const visibleOptions = hasSearchQuery
+    && queryIsSettled
+    && result.query === debouncedQuery
+      ? result.options
+      : [];
 
   useEffect(() => {
-    if (query.trim().length < 2) return undefined;
+    if (debouncedQuery.length < 2) return undefined;
+
     const controller = new AbortController();
-    searchLocations(query, controller.signal)
-      .then((res) => { setOptions(res); setLoading(false); })
-      .catch((err) => { if (err.name !== 'AbortError') setLoading(false); });
+
+    searchLocations(debouncedQuery, controller.signal)
+      .then((options) => {
+        if (!controller.signal.aborted) {
+          setResult({ query: debouncedQuery, options });
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err.name !== 'AbortError') {
+          setResult({ query: debouncedQuery, options: [] });
+        }
+      });
+
     return () => controller.abort();
-  }, [query]);
+  }, [debouncedQuery]);
 
   return (
     <Autocomplete
       size="small"
-      options={options}
-      loading={loading}
+      options={visibleOptions}
+      loading={isLoading}
       disabled={!config.mapboxToken}
-      filterOptions={(x) => x}
-      getOptionLabel={(o) => o.label}
+      filterOptions={(options) => options}
+      inputValue={value}
+      getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
       isOptionEqualToValue={(a, b) => a.id === b.id}
-      noOptionsText={input.trim().length < 2 ? 'Type a city or address' : 'No matches'}
-      onInputChange={(_, v, reason) => {
-        setInput(v);
-        if (reason === 'input') setLoading(v.trim().length >= 2);
+      noOptionsText={
+        currentQuery.length < 2
+          ? 'Type a city or address'
+          : 'No matches'
+      }
+      onInputChange={(_, nextValue, reason) => {
+  if (reason === 'input' || reason === 'clear') {
+    onValueChange?.(nextValue);
+  }
+}}
+      onChange={(_, selected) => {
+        if (selected) onPick(selected);
       }}
-      onChange={(_, value) => value && onPick(value)}
       renderInput={(params) => (
         <TextField
           {...params}
@@ -45,7 +77,9 @@ export default function SearchBox({ onPick }) {
               ...params.slotProps?.input,
               startAdornment: (
                 <>
-                  <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
                   {params.slotProps?.input?.startAdornment}
                 </>
               ),

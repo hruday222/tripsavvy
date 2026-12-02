@@ -30,6 +30,7 @@ export interface PlacesResult {
 export interface PlacesServiceOptions {
   tileDeg: number;
   tileTtlMs: number;
+  truncatedTileTtlMs: number;
   maxTilesPerRequest: number;
   providerLimit: number;
 }
@@ -69,8 +70,15 @@ export function createPlacesService(
       const fetched = await repo.fetchedTiles(type, tiles);
 
       const needed = tiles.filter((t) => {
-        const at = fetched.get(tileKey(t));
-        return !at || now() - at.getTime() > opts.tileTtlMs;
+        const cached = fetched.get(tileKey(t));
+
+        if (!cached) return true;
+
+        const ttl = cached.truncated
+          ? opts.truncatedTileTtlMs
+          : opts.tileTtlMs;
+
+        return now() - cached.fetchedAt.getTime() > ttl;
       });
 
       const center = { lat: (bounds.south + bounds.north) / 2, lng: (bounds.west + bounds.east) / 2 };
@@ -78,15 +86,35 @@ export function createPlacesService(
 
       const results = await Promise.allSettled(toFetch.map((t) => loadTile(type, t)));
       let tilesFailed = 0;
-      let truncatedTiles = 0;
-      results.forEach((r, i) => {
-        if (r.status === 'rejected') {
+
+      // Start with truncation metadata from previously cached tiles.
+      const truncationByTile = new Map(
+        tiles.map((tile) => [
+          tileKey(tile),
+          fetched.get(tileKey(tile))?.truncated ?? false,
+        ]),
+      );
+
+      results.forEach((result, i) => {
+        const tile = toFetch[i];
+
+        if (!tile) return;
+
+        const key = tileKey(tile);
+
+        if (result.status === 'rejected') {
           tilesFailed++;
-          logger.warn({ err: r.reason, tile: toFetch[i], type }, 'tile fetch failed');
-        } else if (r.value.truncated) {
-          truncatedTiles++;
+          logger.warn(
+            { err: result.reason, tile, type },
+            'tile fetch failed',
+          );
+        } else {
+          truncationByTile.set(key, result.value.truncated);
         }
       });
+
+      const truncatedTiles = [...truncationByTile.values()]
+        .filter(Boolean).length;
 
       const { rows, total } = await repo.query(type, bounds, limit, offset);
       return {

@@ -14,6 +14,8 @@ const schema = z.object({
   TILE_TTL_DAYS: z.coerce.number().positive().default(30),
   MAX_TILES_PER_REQUEST: z.coerce.number().int().positive().default(4),
   GEOAPIFY_LIMIT: z.coerce.number().int().min(1).max(500).default(300),
+  GEOAPIFY_MAX_PAGES: z.coerce.number().int().min(1).max(10).default(2),
+  TRUNCATED_TILE_TTL_HOURS: z.coerce.number().positive().default(6),
 });
 
 export interface Config {
@@ -29,6 +31,8 @@ export interface Config {
   tileTtlMs: number;
   maxTilesPerRequest: number;
   geoapifyLimit: number;
+  geoapifyMaxPages: number;
+  truncatedTileTtlMs: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -51,5 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tileTtlMs: e.TILE_TTL_DAYS * 24 * 60 * 60 * 1000,
     maxTilesPerRequest: e.MAX_TILES_PER_REQUEST,
     geoapifyLimit: e.GEOAPIFY_LIMIT,
+    geoapifyMaxPages: e.GEOAPIFY_MAX_PAGES,
+    truncatedTileTtlMs: e.TRUNCATED_TILE_TTL_HOURS * 60 * 60 * 1000,
   };
 }
