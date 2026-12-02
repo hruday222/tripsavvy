@@ -26,10 +26,38 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
   });
   afterAll(async () => { await db?.destroy(); });
 
-  it('stores a tile atomically and reports it as fetched', async () => {
-    await repo.saveTile('restaurants', { x: 10, y: 20 }, [mk('r:1', 18.92, 72.83, 2), mk('r:2', 18.93, 72.84, 5)], false);
-    const fetched = await repo.fetchedTiles('restaurants', [{ x: 10, y: 20 }, { x: 11, y: 20 }]);
-    expect([...fetched.keys()]).toEqual(['10:20']);
+  it('stores a tile atomically and reports its fetched and truncation metadata', async () => {
+    await repo.saveTile(
+      'restaurants',
+      { x: 10, y: 20 },
+      [mk('r:1', 18.92, 72.83, 2), mk('r:2', 18.93, 72.84, 5)],
+      true,
+    );
+
+    await repo.saveTile(
+      'restaurants',
+      { x: 11, y: 20 },
+      [],
+      false,
+    );
+
+    const fetched = await repo.fetchedTiles('restaurants', [
+      { x: 10, y: 20 },
+      { x: 11, y: 20 },
+      { x: 12, y: 20 },
+    ]);
+
+    expect([...fetched.keys()]).toEqual(['10:20', '11:20']);
+
+    expect(fetched.get('10:20')).toMatchObject({
+      truncated: true,
+    });
+
+    expect(fetched.get('11:20')).toMatchObject({
+      truncated: false,
+    });
+
+    expect(fetched.get('12:20')).toBeUndefined();
   });
 
   it('queries by bbox and type, ranks richer places first, and paginates', async () => {

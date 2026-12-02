@@ -1,3 +1,4 @@
+
 import { describe, expect, it, vi } from 'vitest';
 import { GeoapifyClient, featureToPlace } from '../src/services/geoapify.js';
 import fixture from './fixtures/geoapify-restaurants.json' with { type: 'json' };
@@ -23,7 +24,12 @@ describe('featureToPlace', () => {
   it('drops unnamed features and falls back to the formatted address', () => {
     expect(featureToPlace(fixture.features[1], 'restaurants')).toBeNull();
     const plain = featureToPlace(fixture.features[2], 'restaurants');
-    expect(plain).toMatchObject({ name: 'Plain Diner', address: 'Plain Diner, Mumbai', website: null, quality: 1 });
+    expect(plain).toMatchObject({
+      name: 'Plain Diner',
+      address: 'Plain Diner, Mumbai',
+      website: null,
+      quality: 1,
+    });
   });
 });
 
@@ -31,7 +37,11 @@ describe('GeoapifyClient', () => {
   const bounds = { west: 72.8, south: 18.9, east: 72.85, north: 18.95 };
 
   it('sends rect in west,south,east,north order and flags a full page as truncated', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => fixture });
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => fixture,
+    });
     const client = new GeoapifyClient('KEY', fetchImpl as unknown as typeof fetch);
     const out = await client.fetchTile('restaurants', bounds, 3);
 
@@ -39,13 +49,66 @@ describe('GeoapifyClient', () => {
     expect(url.searchParams.get('filter')).toBe('rect:72.8,18.9,72.85,18.95');
     expect(url.searchParams.get('categories')).toBe('catering.restaurant');
     expect(url.searchParams.get('apiKey')).toBe('KEY');
-    expect(out.places).toHaveLength(2); // unnamed one dropped
-    expect(out.truncated).toBe(true); // 3 features returned for limit 3
+    expect(out.places).toHaveLength(2);
+    expect(out.truncated).toBe(true);
   });
 
   it('maps 429 to a 503 and other failures to 502', async () => {
-    const mk = (status: number) => new GeoapifyClient('K', vi.fn().mockResolvedValue({ ok: false, status }) as unknown as typeof fetch);
-    await expect(mk(429).fetchTile('hotels', bounds, 10)).rejects.toMatchObject({ status: 503, code: 'UPSTREAM_RATE_LIMITED' });
-    await expect(mk(500).fetchTile('hotels', bounds, 10)).rejects.toMatchObject({ status: 502 });
+    const mk = (status: number) =>
+      new GeoapifyClient(
+        'K',
+        vi.fn().mockResolvedValue({ ok: false, status }) as unknown as typeof fetch,
+      );
+
+    await expect(mk(429).fetchTile('hotels', bounds, 10))
+      .rejects.toMatchObject({ status: 503, code: 'UPSTREAM_RATE_LIMITED' });
+
+    await expect(mk(500).fetchTile('hotels', bounds, 10))
+      .rejects.toMatchObject({ status: 502 });
+  });
+
+  it('aborts a request when the timeout is reached', async () => {
+    const fetchImpl = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted', 'AbortError'));
+        });
+      }),
+    );
+
+    const client = new GeoapifyClient(
+      'KEY',
+      fetchImpl as unknown as typeof fetch,
+      10,
+    );
+
+    await expect(client.fetchTile('restaurants', bounds, 10))
+      .rejects.toMatchObject({
+        status: 504,
+        code: 'UPSTREAM_TIMEOUT',
+      });
+  });
+
+  it('preserves external request cancellation without reporting a timeout', async () => {
+    const fetchImpl = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted', 'AbortError'));
+        });
+      }),
+    );
+
+    const client = new GeoapifyClient(
+      'KEY',
+      fetchImpl as unknown as typeof fetch,
+      1000,
+    );
+
+    const controller = new AbortController();
+    const request = client.fetchTile('restaurants', bounds, 10, controller.signal);
+
+    controller.abort();
+
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

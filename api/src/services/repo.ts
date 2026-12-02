@@ -2,9 +2,14 @@ import type { Knex } from 'knex';
 import type { Bounds, Place, PlaceType } from '../types.js';
 import { type Tile, tileKey } from './tiles.js';
 
+export interface FetchedTile {
+  fetchedAt: Date;
+  truncated: boolean;
+}
+
 export interface PlacesRepo {
   /** Map of tileKey -> fetched_at for tiles already pulled. */
-  fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, Date>>;
+  fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, FetchedTile>>;
   /** Atomically store a tile's places and mark the tile as fetched. */
   saveTile(type: PlaceType, tile: Tile, places: Place[], truncated: boolean): Promise<void>;
   query(type: PlaceType, bounds: Bounds, limit: number, offset: number): Promise<{ rows: Place[]; total: number }>;
@@ -50,16 +55,31 @@ export class KnexPlacesRepo implements PlacesRepo {
     await this.db.raw('select 1');
   }
 
-  async fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, Date>> {
-    if (tiles.length === 0) return new Map();
-    const rows = await this.db('fetched_tiles')
-      .where('type', type)
-      .andWhere((q) => {
-        for (const t of tiles) q.orWhere({ tile_x: t.x, tile_y: t.y });
-      })
-      .select<{ tile_x: number; tile_y: number; fetched_at: Date }[]>('tile_x', 'tile_y', 'fetched_at');
-    return new Map(rows.map((r) => [tileKey({ x: r.tile_x, y: r.tile_y }), r.fetched_at]));
-  }
+  async fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, FetchedTile>> {
+  if (tiles.length === 0) return new Map();
+
+  const rows = await this.db('fetched_tiles')
+    .where('type', type)
+    .andWhere((q) => {
+      for (const t of tiles) q.orWhere({ tile_x: t.x, tile_y: t.y });
+    })
+    .select<{
+      tile_x: number;
+      tile_y: number;
+      fetched_at: Date;
+      truncated: boolean;
+    }[]>('tile_x', 'tile_y', 'fetched_at', 'truncated');
+
+  return new Map(
+    rows.map((r) => [
+      tileKey({ x: r.tile_x, y: r.tile_y }),
+      {
+        fetchedAt: r.fetched_at,
+        truncated: r.truncated,
+      },
+    ]),
+  );
+}
 
   async saveTile(type: PlaceType, tile: Tile, places: Place[], truncated: boolean): Promise<void> {
     await this.db.transaction(async (trx) => {

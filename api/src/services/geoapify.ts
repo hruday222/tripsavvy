@@ -2,6 +2,7 @@ import { AppError } from '../errors.js';
 import type { Bounds, Place, PlaceType } from '../types.js';
 
 const BASE_URL = 'https://api.geoapify.com/v2/places';
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export const CATEGORY_BY_TYPE: Record<PlaceType, string> = {
   restaurants: 'catering.restaurant',
@@ -69,26 +70,68 @@ export class GeoapifyClient implements PlaceProvider {
   constructor(
     private readonly apiKey: string,
     private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+    private readonly timeoutMs = REQUEST_TIMEOUT_MS,
+  ) { }
 
   async fetchTile(type: PlaceType, b: Bounds, limit: number, signal?: AbortSignal): Promise<TileFetch> {
     const params = new URLSearchParams({
       categories: CATEGORY_BY_TYPE[type],
-      filter: `rect:${b.west},${b.south},${b.east},${b.north}`, // west, south, east, north
+      filter: `rect:${b.west},${b.south},${b.east},${b.north}`,
       limit: String(limit),
       apiKey: this.apiKey,
     });
-    const res = await this.fetchImpl(`${BASE_URL}?${params}`, { signal });
 
-    if (res.status === 429) throw new AppError(503, 'UPSTREAM_RATE_LIMITED', 'Places provider rate limit reached');
-    if (!res.ok) throw new AppError(502, 'UPSTREAM_ERROR', `Places provider returned HTTP ${res.status}`);
+    const controller = new AbortController();
+    let timedOut = false;
 
-    const json = (await res.json()) as { features?: unknown[] };
-    const features = json.features ?? [];
-    const seen = new Set<string>();
-    const places = features
-      .map((f) => featureToPlace(f, type))
-      .filter((p): p is Place => p !== null && !seen.has(p.id) && !!seen.add(p.id));
-    return { places, truncated: features.length >= limit };
+    const onAbort = () => controller.abort();
+
+    if (signal?.aborted) {
+      controller.abort();
+    } else {
+      signal?.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+
+    try {
+      const res = await this.fetchImpl(`${BASE_URL}?${params}`, {
+        signal: controller.signal,
+      });
+
+      if (res.status === 429) {
+        throw new AppError(503, 'UPSTREAM_RATE_LIMITED', 'Places provider rate limit reached');
+      }
+
+      if (!res.ok) {
+        throw new AppError(502, 'UPSTREAM_ERROR', `Places provider returned HTTP ${res.status}`);
+      }
+
+      const json = (await res.json()) as { features?: unknown[] };
+      const features = json.features ?? [];
+      const seen = new Set<string>();
+
+      const places = features
+        .map((f) => featureToPlace(f, type))
+        .filter((p): p is Place => p !== null && !seen.has(p.id) && !!seen.add(p.id));
+
+      return { places, truncated: features.length >= limit };
+    } catch (error) {
+      if (timedOut) {
+        throw new AppError(
+          504,
+          'UPSTREAM_TIMEOUT',
+          'Places provider request timed out',
+        );
+      }
+
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', onAbort);
+    }
   }
 }
