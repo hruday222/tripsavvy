@@ -18,7 +18,7 @@ describe('PlaceCard', () => {
     expect(onToggleSave).toHaveBeenCalledWith(place);
   });
   it('reflects the saved state', () => {
-    render(<PlaceCard place={place} saved onToggleSave={() => {}} />);
+    render(<PlaceCard place={place} saved onToggleSave={() => { }} />);
     expect(screen.getByRole('button', { name: /remove seeds lounge/i })).toHaveAttribute('aria-pressed', 'true');
   });
   it('shows what the data has and tolerates what it lacks', () => {
@@ -32,5 +32,42 @@ describe('PlaceCard', () => {
     render(<PlaceCard place={place} onSelect={onSelect} />);
     await userEvent.click(screen.getByText('Seeds Lounge'));
     expect(onSelect).toHaveBeenCalledWith(place);
+  });
+  it('normalizes a bare website domain into an external HTTPS link', () => {
+    render(
+      <PlaceCard
+        place={{ ...place, website: 'www.example.com' }}
+      />,
+    );
+
+    const link = screen.getByRole('link', {
+      name: /visit seeds lounge website/i,
+    });
+
+    expect(link).toHaveAttribute('href', 'https://www.example.com/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('does not render a website link for an unsafe URL', () => {
+    render(
+      <PlaceCard
+        place={{ ...place, website: 'javascript:alert(1)' }}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /visit seeds lounge website/i }))
+      .not.toBeInTheDocument();
+  });
+
+  it('does not render a website link when the provider has no website', () => {
+    render(
+      <PlaceCard
+        place={{ ...place, website: null }}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /visit seeds lounge website/i }))
+      .not.toBeInTheDocument();
   });
 });

@@ -6,6 +6,7 @@ import PlaceOutlined from '@mui/icons-material/PlaceOutlined';
 import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
 import { TYPE_META } from './typeMeta';
 import { placeTags } from '../utils/places';
+import { normalizeWebsiteUrl } from '../utils/websiteUrl';
 
 function PlaceCard({ place, selected = false, saved = false, onToggleSave, onSelect }) {
   const ref = useRef(null);
@@ -13,6 +14,7 @@ function PlaceCard({ place, selected = false, saved = false, onToggleSave, onSel
   const Icon = meta.Icon;
   const tags = placeTags(place);
   const addressLine = [place.address, place.city].filter(Boolean).join(', ');
+  const websiteUrl = normalizeWebsiteUrl(place.website);
 
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
@@ -69,11 +71,20 @@ function PlaceCard({ place, selected = false, saved = false, onToggleSave, onSel
         </IconButton>
       </Tooltip>
 
-      {place.website && (
-        <Button size="small" href={place.website} target="_blank" rel="noopener noreferrer" sx={{ position: 'absolute', right: 8, bottom: 6 }}>
-          Website
-        </Button>
-      )}
+      {websiteUrl && (
+      <Button
+        size="small"
+        component="a"
+        href={websiteUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Visit ${place.name} website (opens in a new tab)`}
+        sx={{ position: 'absolute', right: 8, bottom: 6 }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        Website
+      </Button>
+    )}
     </Card>
   );
 }
