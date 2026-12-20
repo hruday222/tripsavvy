@@ -38,6 +38,14 @@ covers Next.js + TypeScript + AI orchestration. Owner plans to read and re-imple
 - Web: lint clean, 24 tests pass, build OK. - Web lint, 24 tests, and production build passed. Browser tested locally against the running API;
 Explore rendered successfully with Mapbox and Firebase configured.
 
+## Phase 0 progress
+
+### P0-1 — Auto-continue pending tiles
+- [x] Added bounded client-side continuation for pending tile responses (500 ms delay, maximum five continuation rounds).
+- [x] Continuation stops on errors, completed results, query changes, and hidden tabs.
+- [x] Explore displays an inline loading notice and progress indicator while continuation is active.
+- [ ] Tests and manual verification pending.
+
 ## Next layers
 4. Deploy: `render.yaml` (API), Neon (DB), Vercel (web), env/CORS, README screenshots + live link, CI green.
 5. Later: user ratings, insights page (SQL aggregates + Recharts + paginated table), TypeScript for web, stale-tile refresh job.

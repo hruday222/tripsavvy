@@ -37,7 +37,8 @@ describe('humanizeCategory / placeTags', () => {
 describe('partialNotice', () => {
   it('flags failed tiles before pending ones, and is null when complete', () => {
     expect(partialNotice({ tilesFailed: 1, tilesPending: 2 })).toMatch(/could not be loaded/);
-    expect(partialNotice({ tilesFailed: 0, tilesPending: 2 })).toMatch(/Still filling/);
+    expect(partialNotice({ tilesFailed: 0, tilesPending: 2 })).toMatch(/still unavailable/);
+    expect(partialNotice({ tilesFailed: 0, tilesPending: 2 }, { isLoadingMore: true })).toBe('Loading more of this area...');
     expect(partialNotice({ tilesFailed: 0, tilesPending: 0 })).toBeNull();
   });
 });

@@ -60,9 +60,10 @@ export default function Explore() {
     [coords, viewState.latitude, viewState.longitude],
   );
 
-  const { data, isFetching, error } = usePlaces(type, searchedBounds ?? fallbackBounds);
+  const { data, isFetching, error, isAutoLoading } = usePlaces(type, searchedBounds ?? fallbackBounds);
   const places = useMemo(() => data?.data ?? [], [data]);
-  const notice = partialNotice(data?.meta);
+  const isLoadingMore = isAutoLoading && data?.meta?.tilesPending > 0 && !error;
+  const notice = partialNotice(data?.meta, { isLoadingMore });
 
   // Persist the complete Explore session whenever one of its meaningful values changes.
   useEffect(() => {
@@ -172,7 +173,15 @@ export default function Explore() {
             )}
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error.message}</Alert>}
-            {notice && !error && <Alert severity="info" sx={{ mb: 2 }}>{notice}</Alert>}
+            {notice && !error && (
+              <Alert
+                severity="info"
+                icon={isLoadingMore ? <CircularProgress size={16} /> : undefined}
+                sx={{ mb: 2 }}
+              >
+                {notice}
+              </Alert>
+            )}
 
             <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: 'center' }} aria-live="polite">
               <Typography variant="body2" color="text.secondary">
