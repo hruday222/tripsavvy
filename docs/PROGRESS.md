@@ -44,7 +44,13 @@ Explore rendered successfully with Mapbox and Firebase configured.
 - [x] Added bounded client-side continuation for pending tile responses (500 ms delay, maximum five continuation rounds).
 - [x] Continuation stops on errors, completed results, query changes, and hidden tabs.
 - [x] Explore displays an inline loading notice and progress indicator while continuation is active.
-- [ ] Tests and manual verification pending.
+- [x] API tests, frontend tests, lint, build, and manual continuation verification passed; committed and pushed on `Consolidation`.
+
+### P0-2 — Distance ordering and Load more
+- [x] API accepts paired optional centre coordinates and defaults to the bounding-box centre.
+- [x] Results order by approximate distance, then quality descending, name, and id.
+- [x] Web appends 200-result pages through Load more; automatic pending-tile continuation remains separate.
+- [ ] Tests, lint, build, and manual verification pending.
 
 ## Next layers
 4. Deploy: `render.yaml` (API), Neon (DB), Vercel (web), env/CORS, README screenshots + live link, CI green.

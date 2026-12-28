@@ -9,6 +9,7 @@ export interface PlacesQuery {
   bounds: Bounds;
   limit: number;
   offset: number;
+  center?: { lat: number; lng: number };
 }
 
 export interface PlacesResult {
@@ -65,7 +66,7 @@ export function createPlacesService(
   }
 
   return {
-    async getPlaces({ type, bounds, limit, offset }) {
+    async getPlaces({ type, bounds, limit, offset, center: requestedCenter }) {
       const tiles = tilesForBounds(bounds, opts.tileDeg);
       const fetched = await repo.fetchedTiles(type, tiles);
 
@@ -81,8 +82,8 @@ export function createPlacesService(
         return now() - cached.fetchedAt.getTime() > ttl;
       });
 
-      const center = { lat: (bounds.south + bounds.north) / 2, lng: (bounds.west + bounds.east) / 2 };
-      const toFetch = nearestTiles(needed, center, opts.tileDeg, opts.maxTilesPerRequest);
+      const boundsCenter = { lat: (bounds.south + bounds.north) / 2, lng: (bounds.west + bounds.east) / 2 };
+      const toFetch = nearestTiles(needed, boundsCenter, opts.tileDeg, opts.maxTilesPerRequest);
 
       const results = await Promise.allSettled(toFetch.map((t) => loadTile(type, t)));
       let tilesFailed = 0;
@@ -116,7 +117,8 @@ export function createPlacesService(
       const truncatedTiles = [...truncationByTile.values()]
         .filter(Boolean).length;
 
-      const { rows, total } = await repo.query(type, bounds, limit, offset);
+      const center = requestedCenter ?? boundsCenter;
+      const { rows, total } = await repo.query(type, bounds, limit, offset, center);
       return {
         data: rows,
         meta: {

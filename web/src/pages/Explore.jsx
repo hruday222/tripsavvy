@@ -60,10 +60,9 @@ export default function Explore() {
     [coords, viewState.latitude, viewState.longitude],
   );
 
-  const { data, isFetching, error, isAutoLoading } = usePlaces(type, searchedBounds ?? fallbackBounds);
+  const { data, isFetching, error, isAutoLoading, loadMore, hasMore, isLoadingMore } = usePlaces(type, searchedBounds ?? fallbackBounds);
   const places = useMemo(() => data?.data ?? [], [data]);
-  const isLoadingMore = isAutoLoading && data?.meta?.tilesPending > 0 && !error;
-  const notice = partialNotice(data?.meta, { isLoadingMore });
+  const notice = partialNotice(data?.meta, { isLoadingMore: isAutoLoading && data?.meta?.tilesPending > 0 && !error });
 
   // Persist the complete Explore session whenever one of its meaningful values changes.
   useEffect(() => {
@@ -209,6 +208,19 @@ export default function Explore() {
                   />
                 ))}
               </Stack>
+            )}
+
+            {hasMore && (
+              <Button
+                fullWidth
+                variant="outlined"
+                disabled={isLoadingMore || isFetching || isAutoLoading || !!error}
+                onClick={() => loadMore()}
+                sx={{ mt: 2 }}
+              >
+                {isLoadingMore ? <CircularProgress size={18} sx={{ mr: 1 }} /> : null}
+                {isLoadingMore ? 'Loading more…' : 'Load more'}
+              </Button>
             )}
 
             <Attribution sx={{ mt: 3 }} />

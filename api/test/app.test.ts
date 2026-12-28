@@ -31,12 +31,24 @@ describe('GET /api/places', () => {
     });
   });
 
+
+  it('forwards a supplied centre and pagination parameters', async () => {
+    const { app, getPlaces } = build();
+    await request(app).get(`${valid}&limit=200&offset=200&centerLat=19.05&centerLng=72.87`).expect(200);
+    expect(getPlaces).toHaveBeenCalledWith({
+      type: 'restaurants', bounds: { west: 72.8, south: 18.9, east: 72.9, north: 19 },
+      limit: 200, offset: 200, center: { lat: 19.05, lng: 72.87 },
+    });
+  });
+
   it.each([
     ['unknown type', '/api/places?type=bars&west=1&south=1&east=2&north=2'],
     ['missing bounds', '/api/places?type=hotels'],
     ['inverted bounds', '/api/places?type=hotels&west=2&south=1&east=1&north=2'],
     ['too large an area', '/api/places?type=hotels&west=70&south=10&east=75&north=15'],
     ['limit too high', `${valid}&limit=5000`],
+    ['centre coordinates must be paired', `${valid}&centerLat=19.05`],
+    ['invalid centre latitude', `${valid}&centerLat=91&centerLng=72.85`],
   ])('rejects %s with 400 and a structured error', async (_name, url) => {
     const { app } = build();
     const res = await request(app).get(url).expect(400);

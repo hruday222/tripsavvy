@@ -23,9 +23,9 @@ function setup() {
     return { ...hook, queryClient };
 }
 
-const response = (tilesPending) => ({
-    data: [],
-    meta: { total: 0, tilesPending, tilesFailed: 0 },
+const response = (tilesPending, total = 0, ids = []) => ({
+    data: ids.map((id) => ({ id })),
+    meta: { total, limit: 200, offset: 0, tilesPending, tilesFailed: 0 },
 });
 
 describe('usePlaces pending-tile continuation', () => {
@@ -48,8 +48,8 @@ describe('usePlaces pending-tile continuation', () => {
         await waitFor(() => expect(result.current.data?.meta.tilesPending).toBe(0));
 
         expect(fetchPlaces).toHaveBeenCalledTimes(2);
-        expect(fetchPlaces.mock.calls[0][0]).toMatchObject({ type: 'restaurants', bounds });
-        expect(fetchPlaces.mock.calls[1][0]).toMatchObject({ type: 'restaurants', bounds });
+        expect(fetchPlaces.mock.calls[0][0]).toMatchObject({ type: 'restaurants', offset: 0, limit: 200 });
+        expect(fetchPlaces.mock.calls[1][0]).toMatchObject({ type: 'restaurants', offset: 0, limit: 200 });
         expect(result.current.isAutoLoading).toBe(false);
     });
 
@@ -79,6 +79,20 @@ describe('usePlaces pending-tile continuation', () => {
 
         expect(fetchPlaces).toHaveBeenCalledTimes(1);
         expect(result.current.isAutoLoading).toBe(false);
+    });
+
+    it('appends the next page and stops when all results are loaded', async () => {
+        fetchPlaces
+            .mockResolvedValueOnce({ data: [{ id: 'a' }, { id: 'b' }], meta: { total: 3, limit: 2, offset: 0, tilesPending: 0, tilesFailed: 0 } })
+            .mockResolvedValueOnce({ data: [{ id: 'c' }], meta: { total: 3, limit: 2, offset: 2, tilesPending: 0, tilesFailed: 0 } });
+
+        const { result } = setup();
+        await waitFor(() => expect(result.current.data?.data.map((p) => p.id)).toEqual(['a', 'b']));
+        expect(result.current.hasMore).toBe(true);
+        await act(async () => { await result.current.loadMore(); });
+        await waitFor(() => expect(result.current.data?.data.map((p) => p.id)).toEqual(['a', 'b', 'c']));
+        expect(result.current.hasMore).toBe(false);
+        expect(fetchPlaces.mock.calls[1][0].offset).toBe(2);
     });
 
     it('cancels a scheduled continuation when the document becomes hidden', async () => {

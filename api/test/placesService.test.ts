@@ -37,7 +37,7 @@ function fakeRepo(initial: Record<string, FetchedTile> = {}) {
         truncated,
       });
     },
-    query: async () => ({ rows: [place('a')], total: 1 }),
+    query: vi.fn(async () => ({ rows: [place('a')], total: 1 })),
     ping: async () => undefined,
   };
 
@@ -49,6 +49,16 @@ function freshTile(truncated = false, fetchedAt = new Date()): FetchedTile {
 }
 
 describe('placesService', () => {
+  it('passes an explicit centre to the repository, falling back to the bounds centre', async () => {
+    const provider: PlaceProvider = { fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }) };
+    const { repo } = fakeRepo();
+    const svc = createPlacesService(repo, provider, opts, logger);
+    await svc.getPlaces(query);
+    expect(repo.query).toHaveBeenCalledWith('restaurants', bounds, 50, 0, { lat: 18.92, lng: 72.875 });
+    await svc.getPlaces({ ...query, center: { lat: 19.01, lng: 72.88 }, offset: 50 });
+    expect(repo.query).toHaveBeenLastCalledWith('restaurants', bounds, 50, 50, { lat: 19.01, lng: 72.88 });
+  });
+
   it('fetches only the nearest uncached tiles, up to the per-request cap, and reports the rest as pending', async () => {
     const provider: PlaceProvider = { fetchTile: vi.fn().mockResolvedValue({ places: [place('a')], truncated: false }) };
     const { repo, saved } = fakeRepo();

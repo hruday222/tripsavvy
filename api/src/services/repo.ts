@@ -13,7 +13,7 @@ export interface PlacesRepo {
   fetchedTiles(type: PlaceType, tiles: Tile[]): Promise<Map<string, FetchedTile>>;
   /** Atomically store a tile's places and mark the tile as fetched. */
   saveTile(type: PlaceType, tile: Tile, places: Place[], truncated: boolean): Promise<void>;
-  query(type: PlaceType, bounds: Bounds, limit: number, offset: number): Promise<{ rows: Place[]; total: number }>;
+  query(type: PlaceType, bounds: Bounds, limit: number, offset: number, center: { lat: number; lng: number }): Promise<{ rows: Place[]; total: number }>;
   ping(): Promise<void>;
 }
 
@@ -222,7 +222,7 @@ export class KnexPlacesRepo implements PlacesRepo {
     });
   }
 
-  async query(type: PlaceType, b: Bounds, limit: number, offset: number) {
+  async query(type: PlaceType, b: Bounds, limit: number, offset: number, center: { lat: number; lng: number }) {
     const base = () =>
       this.db('places')
         .where('type', type)
@@ -235,6 +235,10 @@ export class KnexPlacesRepo implements PlacesRepo {
 
     const rows = await base()
       .select<PlaceRow[]>('*')
+      .orderByRaw(
+        '((lat - ?) * (lat - ?) + ((lng - ?) * (lng - ?) * cos(radians(?)) * cos(radians(?)))) ASC',
+        [center.lat, center.lat, center.lng, center.lng, center.lat, center.lat],
+      )
       .orderBy([{ column: 'quality', order: 'desc' }, 'name', 'id'])
       .limit(limit)
       .offset(offset);

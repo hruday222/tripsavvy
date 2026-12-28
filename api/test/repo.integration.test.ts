@@ -60,24 +60,28 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
     expect(fetched.get('12:20')).toBeUndefined();
   });
 
-  it('queries by bbox and type, ranks richer places first, and paginates', async () => {
+  it('queries by bbox and type, orders nearest first with stable tie-breakers, and paginates', async () => {
+    await repo.saveTile('restaurants', { x: 10, y: 20 }, [mk('r:1', 18.92, 72.83, 2), mk('r:2', 18.93, 72.84, 5), mk('r:near', 18.925, 72.835, 0)], true);
     await repo.saveTile('restaurants', { x: 10, y: 21 }, [mk('r:far', 40, 10, 9)], false);
     await repo.saveTile('hotels', { x: 10, y: 20 }, [mk('h:1', 18.925, 72.835, 1, 'hotels')], false);
 
     const b = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
-    const page1 = await repo.query('restaurants', b, 1, 0);
-    expect(page1.total).toBe(2);
-    expect(page1.rows.map((p) => p.id)).toEqual(['r:2']); // quality 5 beats 2; 'r:far' and the hotel are excluded
-    const page2 = await repo.query('restaurants', b, 1, 1);
-    expect(page2.rows.map((p) => p.id)).toEqual(['r:1']);
+    const center = { lat: 18.925, lng: 72.835 };
+    const page1 = await repo.query('restaurants', b, 1, 0, center);
+    expect(page1.total).toBe(3);
+    expect(page1.rows.map((p) => p.id)).toEqual(['r:near']); // distance beats quality
+    const page2 = await repo.query('restaurants', b, 1, 1, center);
+    expect(page2.rows.map((p) => p.id)).toEqual(['r:2']); // equal-distance tie: higher quality wins
+    const page3 = await repo.query('restaurants', b, 1, 2, center);
+    expect(page3.rows.map((p) => p.id)).toEqual(['r:1']);
     expect(page1.rows[0]!.cuisine).toEqual(['thai']);
   });
 
   it('upserts: re-saving a place refreshes its data instead of duplicating it', async () => {
     await repo.saveTile('restaurants', { x: 10, y: 20 }, [{ ...mk('r:1', 18.92, 72.83, 3), name: 'Renamed' }], true);
     const b = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
-    const { rows, total } = await repo.query('restaurants', b, 50, 0);
-    expect(total).toBe(2);
+    const { rows, total } = await repo.query('restaurants', b, 50, 0, { lat: 18.925, lng: 72.85 });
+    expect(total).toBe(3);
     expect(rows.find((p) => p.id === 'r:1')?.name).toBe('Renamed');
   });
 
@@ -97,7 +101,7 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
     await repo.saveTile('restaurants', { x: 80, y: 80 }, [], false);
 
     const bounds = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
-    const result = await repo.query('restaurants', bounds, 50, 0);
+    const result = await repo.query('restaurants', bounds, 50, 0, { lat: 18.925, lng: 72.85 });
 
     expect(result.rows.map((p) => p.id)).toContain('r:shared-overlap');
     expect(result.rows.map((p) => p.id)).not.toContain('r:stale-overlap');
