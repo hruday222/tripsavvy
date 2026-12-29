@@ -2,10 +2,13 @@
 import type { Knex } from 'knex';
 import type { Bounds, Place, PlaceType } from '../types.js';
 import { type Tile, tileKey } from './tiles.js';
+import { CATEGORY_VERSION } from './tileVersion.js';
 
 export interface FetchedTile {
   fetchedAt: Date;
   truncated: boolean;
+  resultCount: number;
+  categoryVersion: number;
 }
 
 export interface PlacesRepo {
@@ -73,7 +76,9 @@ export class KnexPlacesRepo implements PlacesRepo {
         tile_y: number;
         fetched_at: Date;
         truncated: boolean;
-      }[]>('tile_x', 'tile_y', 'fetched_at', 'truncated');
+        result_count: number;
+        category_version: number;
+      }[]>('tile_x', 'tile_y', 'fetched_at', 'truncated', 'result_count', 'category_version');
 
     return new Map(
       rows.map((r) => [
@@ -81,6 +86,8 @@ export class KnexPlacesRepo implements PlacesRepo {
         {
           fetchedAt: r.fetched_at,
           truncated: r.truncated,
+          resultCount: r.result_count,
+          categoryVersion: r.category_version,
         },
       ]),
     );
@@ -128,6 +135,7 @@ export class KnexPlacesRepo implements PlacesRepo {
           tile_y: tile.y,
           result_count: places.length,
           truncated,
+          category_version: CATEGORY_VERSION,
           fetched_at: trx.fn.now(),
         })
         .onConflict(['type', 'tile_x', 'tile_y'])

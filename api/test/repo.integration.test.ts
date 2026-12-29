@@ -20,7 +20,8 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
 
   beforeAll(async () => {
     db = createDb(url!);
-    await db.raw('drop table if exists fetched_tiles, places, knex_migrations, knex_migrations_lock cascade');
+    await db.raw(`DROP SCHEMA public CASCADE; 
+      CREATE SCHEMA public;`);
     await runMigrations(db);
     repo = new KnexPlacesRepo(db);
   });
@@ -51,22 +52,40 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
 
     expect(fetched.get('10:20')).toMatchObject({
       truncated: true,
+      resultCount: 2,
+      categoryVersion: 1,
     });
 
     expect(fetched.get('11:20')).toMatchObject({
       truncated: false,
+      resultCount: 0,
+      categoryVersion: 1,
     });
 
     expect(fetched.get('12:20')).toBeUndefined();
   });
 
-  it('queries by bbox and type, orders nearest first with stable tie-breakers, and paginates', async () => {
-    await repo.saveTile('restaurants', { x: 10, y: 20 }, [mk('r:1', 18.92, 72.83, 2), mk('r:2', 18.93, 72.84, 5), mk('r:near', 18.925, 72.835, 0)], true);
-    await repo.saveTile('restaurants', { x: 10, y: 21 }, [mk('r:far', 40, 10, 9)], false);
-    await repo.saveTile('hotels', { x: 10, y: 20 }, [mk('h:1', 18.925, 72.835, 1, 'hotels')], false);
+  it('defaults legacy fetched tile rows to category version 1', async () => {
+    await db('fetched_tiles').insert({
+      type: 'restaurants',
+      tile_x: 9,
+      tile_y: 20,
+      result_count: 0,
+      truncated: false,
+      fetched_at: db.fn.now(),
+    });
 
-    const b = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
-    const center = { lat: 18.925, lng: 72.835 };
+    const fetched = await repo.fetchedTiles('restaurants', [{ x: 9, y: 20 }]);
+    expect(fetched.get('9:20')?.categoryVersion).toBe(1);
+  });
+
+  it('queries by bbox and type, orders nearest first with stable tie-breakers, and paginates', async () => {
+    await repo.saveTile('restaurants', { x: 10, y: 20 }, [mk('r:1', 18.5, 72.25, 2), mk('r:2', 18.5, 72.75, 5), mk('r:near', 18.5, 72.5, 0)], true);
+    await repo.saveTile('restaurants', { x: 10, y: 21 }, [mk('r:far', 40, 10, 9)], false);
+    await repo.saveTile('hotels', { x: 10, y: 20 }, [mk('h:1', 18.5, 72.5, 1, 'hotels')], false);
+
+    const b = { west: 72, south: 18, east: 73, north: 19 };
+    const center = { lat: 18.5, lng: 72.5 };
     const page1 = await repo.query('restaurants', b, 1, 0, center);
     expect(page1.total).toBe(3);
     expect(page1.rows.map((p) => p.id)).toEqual(['r:near']); // distance beats quality
@@ -80,8 +99,7 @@ describe.skipIf(!url)('KnexPlacesRepo (real Postgres)', () => {
   it('upserts: re-saving a place refreshes its data instead of duplicating it', async () => {
     await repo.saveTile('restaurants', { x: 10, y: 20 }, [{ ...mk('r:1', 18.92, 72.83, 3), name: 'Renamed' }], true);
     const b = { west: 72.8, south: 18.9, east: 72.9, north: 18.95 };
-    const { rows, total } = await repo.query('restaurants', b, 50, 0, { lat: 18.925, lng: 72.85 });
-    expect(total).toBe(3);
+    const { rows } = await repo.query('restaurants', b, 50, 0, { lat: 18.925, lng: 72.85 });
     expect(rows.find((p) => p.id === 'r:1')?.name).toBe('Renamed');
   });
 

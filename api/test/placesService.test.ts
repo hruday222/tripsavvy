@@ -3,6 +3,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlaceProvider } from '../src/services/geoapify.js';
 import { createPlacesService } from '../src/services/placesService.js';
+import { CATEGORY_VERSION, EMPTY_TILE_TTL_MS } from '../src/services/tileVersion.js';
 import type { FetchedTile, PlacesRepo } from '../src/services/repo.js';
 import { type Tile, tileKey, tilesForBounds } from '../src/services/tiles.js';
 import type { Place } from '../src/types.js';
@@ -35,6 +36,8 @@ function fakeRepo(initial: Record<string, FetchedTile> = {}) {
       fetched.set(tileKey(tile), {
         fetchedAt: new Date(),
         truncated,
+        resultCount: _places.length,
+        categoryVersion: CATEGORY_VERSION,
       });
     },
     query: vi.fn(async () => ({ rows: [place('a')], total: 1 })),
@@ -44,8 +47,13 @@ function fakeRepo(initial: Record<string, FetchedTile> = {}) {
   return { repo, saved, fetched };
 }
 
-function freshTile(truncated = false, fetchedAt = new Date()): FetchedTile {
-  return { fetchedAt, truncated };
+function freshTile(
+  truncated = false,
+  fetchedAt = new Date(),
+  resultCount = 1,
+  categoryVersion = CATEGORY_VERSION,
+): FetchedTile {
+  return { fetchedAt, truncated, resultCount, categoryVersion };
 }
 
 describe('placesService', () => {
@@ -69,7 +77,9 @@ describe('placesService', () => {
   });
 
   it('does not call the provider for fresh tiles, but refetches stale ones', async () => {
-    const provider: PlaceProvider = { fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }) };
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({ places: [place('a')], truncated: false }),
+    };
     const now = Date.now();
     const first = fakeRepo();
     const svc0 = createPlacesService(first.repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger, () => now);
@@ -89,6 +99,47 @@ describe('placesService', () => {
     );
     await later.getPlaces(query);
     expect((provider.fetchTile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 3);
+  });
+
+
+  it('refetches empty tiles only after the 24-hour empty-tile TTL expires', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const now = Date.now();
+    const initial = Object.fromEntries(
+      tiles.map((tile) => [tileKey(tile), freshTile(false, new Date(now - EMPTY_TILE_TTL_MS + 1), 0)]),
+    );
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({ places: [], truncated: false }),
+    };
+    const { repo } = fakeRepo(initial);
+
+    await createPlacesService(repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger, () => now).getPlaces(query);
+    expect(provider.fetchTile).not.toHaveBeenCalled();
+
+    const stale = Object.fromEntries(
+      tiles.map((tile) => [tileKey(tile), freshTile(false, new Date(now - EMPTY_TILE_TTL_MS - 1), 0)]),
+    );
+    const staleRepo = fakeRepo(stale);
+    await createPlacesService(staleRepo.repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger, () => now).getPlaces(query);
+    expect(provider.fetchTile).toHaveBeenCalledTimes(3);
+  });
+
+  it('refetches tiles cached with an older category version immediately', async () => {
+    const tiles = tilesForBounds(bounds, opts.tileDeg);
+    const initial = Object.fromEntries(
+      tiles.map((tile) => [tileKey(tile), freshTile(false, new Date(), 5, CATEGORY_VERSION - 1)]),
+    );
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockResolvedValue({ places: [place('fresh')], truncated: false }),
+    };
+    const { repo } = fakeRepo(initial);
+
+    const result = await createPlacesService(
+      repo, provider, { ...opts, maxTilesPerRequest: 10 }, logger,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).toHaveBeenCalledTimes(3);
+    expect(result.meta.tilesFetched).toBe(3);
   });
 
   it('keeps serving cached data when a tile fetch fails, and reports it', async () => {

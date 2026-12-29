@@ -3,6 +3,7 @@ import type { Bounds, Place, PlaceType } from '../types.js';
 import type { PlaceProvider } from './geoapify.js';
 import type { PlacesRepo } from './repo.js';
 import { type Tile, nearestTiles, tileBounds, tileKey, tilesForBounds } from './tiles.js';
+import { CATEGORY_VERSION, EMPTY_TILE_TTL_MS } from './tileVersion.js';
 
 export interface PlacesQuery {
   type: PlaceType;
@@ -75,9 +76,14 @@ export function createPlacesService(
 
         if (!cached) return true;
 
+        if (cached.categoryVersion < CATEGORY_VERSION) return true;
+
+        // Truncated responses keep their existing shorter TTL, even when empty.
         const ttl = cached.truncated
           ? opts.truncatedTileTtlMs
-          : opts.tileTtlMs;
+          : cached.resultCount === 0
+            ? EMPTY_TILE_TTL_MS
+            : opts.tileTtlMs;
 
         return now() - cached.fetchedAt.getTime() > ttl;
       });

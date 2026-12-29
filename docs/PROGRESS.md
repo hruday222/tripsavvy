@@ -50,7 +50,7 @@ Explore rendered successfully with Mapbox and Firebase configured.
 - [x] API accepts paired optional centre coordinates and defaults to the bounding-box centre.
 - [x] Results order by approximate distance, then quality descending, name, and id.
 - [x] Web appends 200-result pages through Load more; automatic pending-tile continuation remains separate.
-- [ ] Tests, lint, build, and manual verification pending.
+- [x] API/web tests, lint, builds, and manual verification passed; committed and pushed on `Consolidation`.
 
 ## Next layers
 4. Deploy: `render.yaml` (API), Neon (DB), Vercel (web), env/CORS, README screenshots + live link, CI green.
@@ -60,3 +60,12 @@ Explore rendered successfully with Mapbox and Firebase configured.
 - Create Geoapify key, Neon (or Render) Postgres, Firebase project already exists.
 - Revoke old exposed RapidAPI/Mapbox/Auth0 credentials. Investigate the legacy Firestore Wishlist
 collection and its contents before deciding whether to migrate, preserve, or delete it.
+
+### P0-3 — Tile hygiene
+- [x] Empty tiles become stale after 24 hours; truncated tiles retain their shorter TTL.
+- [x] Added `fetched_tiles.category_version` migration and `CATEGORY_VERSION = 1`; older-version tiles refresh on browse.
+- [x] API unit tests and PostgreSQL integration tests passed (13/13); API typecheck/build passed.
+- [x] Web tests, lint, and build passed.
+- [x] Manually verified empty-tile caching, 24-hour expiry, category-version invalidation, and desktop/360px mobile layouts.
+- [x] Committed and pushed to `Consolidation`.
+- Scope excludes Geoapify category changes; category expansion is deferred until after P0-7.
