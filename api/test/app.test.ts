@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { PlacesService } from '../src/services/placesService.js';
 
-const result = { data: [], meta: { total: 0, limit: 100, offset: 0, tilesFetched: 0, tilesFailed: 0, tilesPending: 0, truncatedTiles: 0 } };
+const result = { data: [], meta: { total: 0, limit: 100, offset: 0, tilesFetched: 0, tilesFailed: 0, tilesPending: 0, truncatedTiles: 0, providerPaused: false } };
 
 function build(overrides: { ping?: () => Promise<void>; getPlaces?: PlacesService['getPlaces'] } = {}) {
   const getPlaces = overrides.getPlaces ?? vi.fn().mockResolvedValue(result);

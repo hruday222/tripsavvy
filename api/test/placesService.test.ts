@@ -6,7 +6,7 @@ import { createPlacesService } from '../src/services/placesService.js';
 import { CATEGORY_VERSION, EMPTY_TILE_TTL_MS } from '../src/services/tileVersion.js';
 import type { FetchedTile, PlacesRepo } from '../src/services/repo.js';
 import { type Tile, tileKey, tilesForBounds } from '../src/services/tiles.js';
-import type { Place } from '../src/types.js';
+import type { Bounds, Place, PlaceType } from '../src/types.js';
 
 const logger = pino({ level: 'silent' });
 const opts = {
@@ -284,4 +284,37 @@ describe('placesService', () => {
     expect(res.meta.tilesFetched).toBe(3);
     expect(res.meta.truncatedTiles).toBe(0);
   });
+
+  it('pauses provider calls when the daily HTTP request budget is exhausted', async () => {
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn(async (_type: PlaceType, _bounds: Bounds, _limit: number, _signal?: AbortSignal, beforeRequest?: () => Promise<boolean>) => {
+        if (beforeRequest && !(await beforeRequest())) {
+          const { ProviderBudgetExceededError } = await import('../src/services/geoapify.js');
+          throw new ProviderBudgetExceededError();
+        }
+        return { places: [], truncated: false };
+      }),
+    };
+    const { repo } = fakeRepo();
+    const result = await createPlacesService(
+      repo, provider, { ...opts, maxTilesPerRequest: 10, dailyProviderBudget: 1, providerIntervalMs: 0 }, logger,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).toHaveBeenCalledTimes(2);
+    expect(result.meta).toMatchObject({ tilesFetched: 1, tilesPending: 2, providerPaused: true });
+  });
+
+  it('stops starting tiles after the provider returns HTTP 429', async () => {
+    const provider: PlaceProvider = {
+      fetchTile: vi.fn().mockRejectedValue({ code: 'UPSTREAM_RATE_LIMITED' }),
+    };
+    const { repo } = fakeRepo();
+    const result = await createPlacesService(
+      repo, provider, { ...opts, maxTilesPerRequest: 10, providerIntervalMs: 0 }, logger,
+    ).getPlaces(query);
+
+    expect(provider.fetchTile).toHaveBeenCalledTimes(1);
+    expect(result.meta).toMatchObject({ tilesFailed: 1, tilesPending: 2, providerPaused: true });
+  });
+
 });

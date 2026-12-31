@@ -35,6 +35,10 @@ describe('humanizeCategory / placeTags', () => {
 });
 
 describe('partialNotice', () => {
+  it('prioritizes the saved-only message when the provider is paused', () => {
+    expect(partialNotice({ providerPaused: true, tilesPending: 3 })).toBe('Showing saved places only.');
+  });
+
   it('flags failed tiles before pending ones, and is null when complete', () => {
     expect(partialNotice({ tilesFailed: 1, tilesPending: 2 })).toMatch(/could not be loaded/);
     expect(partialNotice({ tilesFailed: 0, tilesPending: 2 })).toMatch(/still unavailable/);

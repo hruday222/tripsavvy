@@ -73,12 +73,19 @@ export interface TileFetch {
   truncated: boolean;
 }
 
+export class ProviderBudgetExceededError extends Error {
+  constructor() { super('Daily Geoapify request budget exhausted'); this.name = 'ProviderBudgetExceededError'; }
+}
+
+export type BeforeProviderRequest = () => Promise<boolean>;
+
 export interface PlaceProvider {
   fetchTile(
     type: PlaceType,
     bounds: Bounds,
     limit: number,
     signal?: AbortSignal,
+    beforeRequest?: BeforeProviderRequest,
   ): Promise<TileFetch>;
 }
 
@@ -158,6 +165,7 @@ export class GeoapifyClient implements PlaceProvider {
     b: Bounds,
     limit: number,
     signal?: AbortSignal,
+    beforeRequest?: BeforeProviderRequest,
   ): Promise<TileFetch> {
     const baseParams = new URLSearchParams({
       categories: CATEGORY_BY_TYPE[type],
@@ -176,6 +184,8 @@ export class GeoapifyClient implements PlaceProvider {
 
       const params = new URLSearchParams(baseParams);
       params.set('offset', String(page * limit));
+
+      if (beforeRequest && !(await beforeRequest())) throw new ProviderBudgetExceededError();
 
       const { features, count } = await this.fetchPage(
         `${BASE_URL}?${params}`,

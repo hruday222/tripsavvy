@@ -33,6 +33,7 @@ const placesService = createPlacesService(
     truncatedTileTtlMs: config.truncatedTileTtlMs,
     maxTilesPerRequest: config.maxTilesPerRequest,
     providerLimit: config.geoapifyLimit,
+    dailyProviderBudget: config.geoapifyDailyBudget,
   },
   logger,
 );

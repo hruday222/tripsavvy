@@ -234,4 +234,16 @@ describe('GeoapifyClient', () => {
     expect(out.places).toHaveLength(1);
     expect(out.truncated).toBe(false);
   });
+
+  it('checks and counts each paginated HTTP request through the request gate', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ features: [{ properties: { name: 'A', place_id: 'a', lat: 1, lon: 2 } }, { properties: { name: 'B', place_id: 'b', lat: 1, lon: 2 } }] }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ features: [] }) });
+    const gate = vi.fn().mockResolvedValue(true);
+    const client = new GeoapifyClient('KEY', fetchImpl as unknown as typeof fetch, 1000, 3);
+    await client.fetchTile('restaurants', bounds, 2, undefined, gate);
+    expect(gate).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
 });

@@ -25,7 +25,7 @@ function setup() {
 
 const response = (tilesPending, total = 0, ids = []) => ({
     data: ids.map((id) => ({ id })),
-    meta: { total, limit: 200, offset: 0, tilesPending, tilesFailed: 0 },
+    meta: { total, limit: 200, offset: 0, tilesPending, tilesFailed: 0, providerPaused: false },
 });
 
 describe('usePlaces pending-tile continuation', () => {
@@ -50,6 +50,20 @@ describe('usePlaces pending-tile continuation', () => {
         expect(fetchPlaces).toHaveBeenCalledTimes(2);
         expect(fetchPlaces.mock.calls[0][0]).toMatchObject({ type: 'restaurants', offset: 0, limit: 200 });
         expect(fetchPlaces.mock.calls[1][0]).toMatchObject({ type: 'restaurants', offset: 0, limit: 200 });
+        expect(result.current.isAutoLoading).toBe(false);
+    });
+
+    it('does not auto-continue when the provider is paused', async () => {
+        fetchPlaces.mockResolvedValue({
+            data: [],
+            meta: { total: 0, limit: 200, offset: 0, tilesPending: 3, tilesFailed: 0, providerPaused: true },
+        });
+        const { result } = setup();
+        await waitFor(() => expect(result.current.data?.meta.providerPaused).toBe(true));
+        await act(async () => {
+            await new Promise((resolve) => window.setTimeout(resolve, 600));
+        });
+        expect(fetchPlaces).toHaveBeenCalledTimes(1);
         expect(result.current.isAutoLoading).toBe(false);
     });
 

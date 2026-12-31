@@ -64,6 +64,7 @@ export function usePlaces(type, bounds) {
 
   useEffect(() => {
     if (isPlaceholderData || !lastPage || isFetching || error
+      || lastPage.meta?.providerPaused
       || !(lastPage.meta?.tilesPending > 0)
       || currentContinuation.rounds >= MAX_CONTINUATION_ROUNDS
       || currentContinuation.paused
@@ -98,7 +99,7 @@ export function usePlaces(type, bounds) {
     meta: lastPage.meta,
   } : undefined;
   const isAutoLoading = isDocumentVisible && !currentContinuation.paused && !isPlaceholderData
-    && !error && lastPage?.meta?.tilesPending > 0
+    && !error && !lastPage?.meta?.providerPaused && lastPage?.meta?.tilesPending > 0
     && currentContinuation.rounds < MAX_CONTINUATION_ROUNDS;
 
   return {

@@ -69,3 +69,13 @@ collection and its contents before deciding whether to migrate, preserve, or del
 - [x] Manually verified empty-tile caching, 24-hour expiry, category-version invalidation, and desktop/360px mobile layouts.
 - [x] Committed and pushed to `Consolidation`.
 - Scope excludes Geoapify category changes; category expansion is deferred until after P0-7.
+
+
+### P0-4 — Credit and rate safety
+- [x] Geoapify HTTP request starts are spaced by at least 200 ms per API process.
+- [x] Optional `GEOAPIFY_DAILY_BUDGET` caps provider HTTP requests per process per UTC day; `0` disables the cap.
+- [x] Provider request count and pause/rate-limit status are logged per places request.
+- [x] HTTP 429 stops further tile dispatches for the current places request; cached results remain available.
+- [x] API returns `meta.providerPaused`; Explore displays “Showing saved places only” and stops automatic continuation.
+- [ ] API/web tests, typechecks, lint, builds, and manual checks pending.
+- Note: limiter and budget are in-memory per process; restarts reset the daily count and multiple API instances do not share a global limit.

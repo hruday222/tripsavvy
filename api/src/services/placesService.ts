@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { Bounds, Place, PlaceType } from '../types.js';
-import type { PlaceProvider } from './geoapify.js';
+import { ProviderBudgetExceededError, type PlaceProvider } from './geoapify.js';
 import type { PlacesRepo } from './repo.js';
 import { type Tile, nearestTiles, tileBounds, tileKey, tilesForBounds } from './tiles.js';
 import { CATEGORY_VERSION, EMPTY_TILE_TTL_MS } from './tileVersion.js';
@@ -26,6 +26,7 @@ export interface PlacesResult {
     tilesPending: number;
     /** Tiles where the provider returned a full page, so more places may exist than we stored. */
     truncatedTiles: number;
+    providerPaused: boolean;
   };
 }
 
@@ -35,6 +36,8 @@ export interface PlacesServiceOptions {
   truncatedTileTtlMs: number;
   maxTilesPerRequest: number;
   providerLimit: number;
+  dailyProviderBudget?: number;
+  providerIntervalMs?: number;
 }
 
 export interface PlacesService {
@@ -48,16 +51,43 @@ export function createPlacesService(
   logger: Logger,
   now: () => number = Date.now,
 ): PlacesService {
-  // Request coalescing: two simultaneous requests for the same uncached tile share one provider call.
+  // Coalesce identical tile work and serialize provider dispatches across this process.
   const inflight = new Map<string, Promise<{ truncated: boolean }>>();
+  const intervalMs = opts.providerIntervalMs ?? 200;
+  let nextDispatchAt = 0;
+  let scheduler = Promise.resolve();
+  let budgetDay = new Date(now()).toISOString().slice(0, 10);
+  let dailyRequests = 0;
 
-  async function loadTile(type: PlaceType, tile: Tile): Promise<{ truncated: boolean }> {
+  async function beforeProviderRequest(): Promise<boolean> {
+    let allowed = false;
+    const turn = scheduler.then(async () => {
+      const day = new Date(now()).toISOString().slice(0, 10);
+      if (day !== budgetDay) { budgetDay = day; dailyRequests = 0; }
+      if (opts.dailyProviderBudget && dailyRequests >= opts.dailyProviderBudget) return;
+      const waitMs = Math.max(0, nextDispatchAt - now());
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const currentDay = new Date(now()).toISOString().slice(0, 10);
+      if (currentDay !== budgetDay) { budgetDay = currentDay; dailyRequests = 0; }
+      if (opts.dailyProviderBudget && dailyRequests >= opts.dailyProviderBudget) return;
+      dailyRequests++;
+      nextDispatchAt = now() + intervalMs;
+      allowed = true;
+    });
+    scheduler = turn.catch(() => undefined);
+    await turn;
+    return allowed;
+  }
+
+  async function loadTile(type: PlaceType, tile: Tile, beforeRequest: () => Promise<boolean>): Promise<{ truncated: boolean }> {
     const key = `${type}/${tileKey(tile)}`;
     const existing = inflight.get(key);
     if (existing) return existing;
 
     const job = (async () => {
-      const { places, truncated } = await provider.fetchTile(type, tileBounds(tile, opts.tileDeg), opts.providerLimit);
+      const { places, truncated } = await provider.fetchTile(
+        type, tileBounds(tile, opts.tileDeg), opts.providerLimit, undefined, beforeRequest,
+      );
       await repo.saveTile(type, tile, places, truncated);
       return { truncated };
     })().finally(() => inflight.delete(key));
@@ -91,8 +121,38 @@ export function createPlacesService(
       const boundsCenter = { lat: (bounds.south + bounds.north) / 2, lng: (bounds.west + bounds.east) / 2 };
       const toFetch = nearestTiles(needed, boundsCenter, opts.tileDeg, opts.maxTilesPerRequest);
 
-      const results = await Promise.allSettled(toFetch.map((t) => loadTile(type, t)));
       let tilesFailed = 0;
+      let tilesFetched = 0;
+      let providerPaused = false;
+      let rateLimited = false;
+      let providerRequests = 0;
+      const results: Array<{ status: 'fulfilled'; value: { truncated: boolean } } | { status: 'rejected'; reason: unknown } | null> = [];
+      const requestGate = async () => {
+        const allowed = await beforeProviderRequest();
+        if (allowed) providerRequests++;
+        return allowed;
+      };
+
+      for (const tile of toFetch) {
+        if (providerPaused || rateLimited) { results.push(null); continue; }
+        try {
+          const value = await loadTile(type, tile, requestGate);
+          tilesFetched++;
+          results.push({ status: 'fulfilled', value });
+        } catch (reason) {
+          if (reason instanceof ProviderBudgetExceededError) {
+            providerPaused = true;
+            results.push(null);
+            continue;
+          }
+          tilesFailed++;
+          if ((reason as { code?: string })?.code === 'UPSTREAM_RATE_LIMITED') rateLimited = true;
+          results.push({ status: 'rejected', reason });
+          logger.warn({ err: reason, tile, type }, 'tile fetch failed');
+        }
+      }
+      if (rateLimited) providerPaused = true;
+      logger.info({ providerRequests, providerPaused, rateLimited }, 'places provider request usage');
 
       // Start with truncation metadata from previously cached tiles.
       const truncationByTile = new Map(
@@ -104,20 +164,9 @@ export function createPlacesService(
 
       results.forEach((result, i) => {
         const tile = toFetch[i];
-
-        if (!tile) return;
-
+        if (!tile || !result) return;
         const key = tileKey(tile);
-
-        if (result.status === 'rejected') {
-          tilesFailed++;
-          logger.warn(
-            { err: result.reason, tile, type },
-            'tile fetch failed',
-          );
-        } else {
-          truncationByTile.set(key, result.value.truncated);
-        }
+        if (result.status === 'fulfilled') truncationByTile.set(key, result.value.truncated);
       });
 
       const truncatedTiles = [...truncationByTile.values()]
@@ -131,10 +180,11 @@ export function createPlacesService(
           total,
           limit,
           offset,
-          tilesFetched: toFetch.length - tilesFailed,
+          tilesFetched,
           tilesFailed,
-          tilesPending: needed.length - toFetch.length,
+          tilesPending: Math.max(0, needed.length - tilesFetched - tilesFailed),
           truncatedTiles,
+          providerPaused,
         },
       };
     },

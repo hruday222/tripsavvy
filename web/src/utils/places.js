@@ -34,6 +34,7 @@ export function placeTags(place) {
 /** Human message when the API says results are partial, or null. */
 export function partialNotice(meta, { isLoadingMore = false } = {}) {
   if (!meta) return null;
+  if (meta.providerPaused) return 'Showing saved places only.';
   if (meta.tilesPending > 0 && isLoadingMore) return 'Loading more of this area...';
   if (meta.tilesFailed > 0) return 'Some areas could not be loaded right now. Results may be incomplete; try again shortly.';
   if (meta.tilesPending > 0) return 'Some areas are still unavailable. Search this area again to load more.';
